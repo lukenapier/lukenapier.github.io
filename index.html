@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>lucashole</title>
+  <meta name="description" content="Things lucashole built: a smart cube trainer, a chess opening trainer and an electric longboard builder.">
+  <meta name="theme-color" content="#020104">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23020104'/%3E%3Ccircle cx='8' cy='8' r='4.500' fill='none' stroke='%23ff2fb3' stroke-width='1.500'/%3E%3Ccircle cx='8' cy='8' r='1.500' fill='%2322f0c0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="sky" aria-hidden="true"></canvas>
+
+  <div id="edit">
+    <button type="button" id="toggle" aria-expanded="false" aria-controls="panel">Edit shape</button>
+    <form id="panel" hidden>
+      <fieldset id="shapes"><legend>Shape</legend></fieldset>
+      <fieldset id="colors"><legend>Color</legend></fieldset>
+      <div id="sliders"></div>
+      <div class="row"><button type="button" id="random">Surprise me</button><button type="button" id="reset">Reset</button></div>
+    </form>
+  </div>
+
+  <footer>
+    <h1>lucashole</h1>
+    <nav aria-label="Projects">
+      <a href="/lookahead/" style="--c:#5cc8ff" title="Smart cube trainer">Lookahead</a>
+      <a href="https://github.com/lukenapier/openfile-chess-trainer" style="--c:#8dff6a" title="Chess opening trainer">Openfile</a>
+      <a href="/wheelbite/" style="--c:#ff8b38" title="Electric longboard builder">Wheelbite</a>
+    </nav>
+  </footer>
+  <script type="module" src="sky.js"></script>
+</body>
+</html>
