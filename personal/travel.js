@@ -1,4 +1,8 @@
 // Travel: trips, the places inside them, and the moments and photos at each place. The globe is always behind.
+import { tripHue, setTrails, dir } from './space.js';
+import { altOf, sampleNote } from './show.js';
+import { samplesFor } from './samples.js';
+import { viewer } from './phone.js';
 import { sky } from '../sky.js';
 import { h, ui, go as reload } from '../universe.js';
 import * as store from './store.js';
@@ -59,7 +63,7 @@ export function tripList({ fly } = {}) {
     const list = store.entries(), trips = tripsOf(list).sort(newest);
     const line = (t) => {
       const inside = momentsOf(list, t.id), pins = pinsOf(list, t), f = frame(pins), open = `${P}/e/${t.id}`, what = [h('b', {}, nameOf(t)), h('small', {}, [t.place?.dream ? 'Somewhere to go' : span([t, ...inside]), pins.length > 1 && some(pins.length, 'pin')].filter(Boolean).join(' · '))];
-      return h('li', {}, fly && f ? [h('button', { type: 'button', onclick: () => fly(t, f) }, what), h('a', { href: open, 'aria-label': `Open ${nameOf(t)}` }, 'Open')] : h('a', { class: 'all', href: open }, what));
+      return h('li', { style: `--c:${tripHue(list, t.id)}` }, fly && f ? [h('button', { type: 'button', onclick: () => fly(t, f) }, what), h('a', { href: open, 'aria-label': `Open ${nameOf(t)}` }, 'Open')] : h('a', { class: 'all', href: open }, what));
     };
     el.replaceChildren(...[h('p', { class: 'do' }, h('a', { href: `${P}/new/travel` }, 'New trip'), h('a', { href: `${P}/travel/list` }, 'Paste a list')), trips.length ? h('ol', {}, trips.map(line)) : h('p', { class: 'small' }, store.status.state === 'busy' ? 'Looking…' : 'No trips yet.'), samples(draw)].filter(Boolean));
   };
@@ -226,13 +230,15 @@ export function tripPage(id, { actions, connections, photosOf }, go = '') {
   }, leave() { off?.(); unfade(); clearTimeout(later); store.sync(); } };
 }
 // The trip again, one place at a time. Your finger moves the cards and the world together: halfway between two cards is halfway between two cities.
+// Stand-ins for a place with no photos yet.
+const borrowed = (name) => { let on = 'all'; try { on = localStorage.getItem('globe-photos') || 'all'; } catch { /* the usual */ } const l = on === 'all' ? samplesFor(name) : []; return l.length > 0 && [h('div', { class: 'grid' }, l.map((s, i) => h('button', { type: 'button', class: 'tile', 'aria-label': altOf(s), onclick: () => viewer(l, i) }, h('img', { src: s.src, alt: '', loading: 'lazy', draggable: false })))), sampleNote(l)]; };
 export function journeyPage(id, key, { photosOf }) {
-  const t = store.entry(id) || exampleTrip(id), own = !!store.entry(id), list = store.entries(), stopsOf = t.places.flatMap((p) => { const s = (p.spots || []).filter(placed); return s.length ? s.map((x) => ({ p: x, over: p })) : placed(p) ? [{ p, over: null }] : []; }); if (!stopsOf.length) return { redirect: `${P}/e/${id}` };
+  const t = store.entry(id) || exampleTrip(id), own = !!store.entry(id), list = store.entries(), hue = own ? tripHue(list, id) : '#ff5fae', stopsOf = t.places.flatMap((p) => { const s = (p.spots || []).filter(placed); return s.length ? s.map((x) => ({ p: x, over: p })) : placed(p) ? [{ p, over: null }] : []; }); if (!stopsOf.length) return { redirect: `${P}/e/${id}` };
   const url = (f) => store.mediaUrl(f.file, f.type), at0 = Math.max(0, key ? stopsOf.findIndex((s) => s.p.key === key || s.over?.key === key) : 0), RAD = Math.PI / 180, fine = (d) => d - Math.round(d / 360) * 360; let cam = null, shown = -1;
   const card = ({ p, over }, n) => {
     const shots = (p.photos || []).map(store.entry).filter(Boolean), inside = own ? momentsOf(list, id).filter((m) => m.at === p.key) : [];
     return h('section', { class: 'card2', 'aria-label': `${p.name}, ${n + 1} of ${stopsOf.length}` }, h('p', { class: 'small' }, [over?.name, p.maybe && 'maybe'].filter(Boolean).join(' · ') || t.title), h('h2', {}, p.name),
-      shots.length > 0 && h('div', { class: 'grid' }, shots.map((e) => h('a', { class: 'tile', href: `${P}/e/${e.id}`, title: nameOf(e) }, thumb(e.media.find((f) => f.thumb))))), inside.map((m) => h('div', { class: 'moment' }, article(m, { url, photos: photosOf(m), small: true }))),
+      shots.length > 0 && h('div', { class: 'grid' }, shots.map((e) => h('a', { class: 'tile', href: `${P}/e/${e.id}`, title: nameOf(e) }, thumb(e.media.find((f) => f.thumb))))), !shots.length && !inside.length && borrowed(p.name), inside.map((m) => h('div', { class: 'moment' }, article(m, { url, photos: photosOf(m), small: true }))),
       own && h('p', { class: 'do' }, h('a', { class: 'plain2', href: `${P}/new/travel/${id}/${p.key}` }, 'Add a moment'), h('a', { class: 'plain2', href: `${P}/e/${id}/${p.key}`, onclick: () => { if (!shots.length && !inside.length) editTrip(id); } }, shots.length || inside.length ? 'Open it in the trip' : 'Add photos')));
   };
   const row = h('div', { class: 'film sideways', tabindex: '0', role: 'group', 'aria-label': `Places in ${nameOf(t)}` }, stopsOf.map(card)), dots = h('p', { class: 'dots', 'aria-hidden': 'true' }, stopsOf.map(() => h('i'))), wide = () => row.children[1] ? row.children[1].offsetLeft - row.children[0].offsetLeft : row.clientWidth || 1;
@@ -245,13 +251,13 @@ export function journeyPage(id, key, { photosOf }) {
   const tell = () => { const n = Math.round(spot()); if (n === shown) return; shown = n; [...dots.children].forEach((d, i) => d.classList.toggle('on', i === n)); history.replaceState(null, '', `${P}/journey/${id}/${stopsOf[n].p.key}`); };
   return { group: 'sec:travel', level: 2, still: true, scene: world(), title: nameOf(t), show() {
     lightUp(); ui.setGalaxies(null); steps(['personal', P], ['travel', `${P}/travel`], [nameOf(t).slice(0, 24), `${P}/e/${id}`], ['journey']); ui.foot(); ui.dock?.({ section: 'travel', ...(own ? { to: `${P}/new/travel/${id}`, label: 'Add a moment' } : {}) });
-    fill('whole journey', h('div', { class: 'deck' }, row, dots)); row.scrollLeft = at0 * wide(); tell(); row.addEventListener('scroll', () => { tell(); sky.wake(); }, { passive: true }); document.addEventListener('keydown', keys); sky.pins(stopsOf.map((s) => s.p)); row.focus({ preventScroll: true });
+    fill('whole journey', h('div', { class: 'deck' }, row, dots)); row.scrollLeft = at0 * wide(); tell(); row.addEventListener('scroll', () => { tell(); sky.wake(); }, { passive: true }); document.addEventListener('keydown', keys); sky.pins(stopsOf.map((s) => s.p)); setTrails([{ hue, stops: stopsOf.map((s) => dir(s.p.lat, s.p.lon)) }]); row.focus({ preventScroll: true });
     sky.steer((dt) => {
       const to = aim(), now = sky.camera(); cam ||= calm.matches ? to : { lat: -now.pitch / RAD, lon: -now.yaw / RAD, zoom: now.zoom }; const e = dt ? 1 - Math.exp(-dt * 7) : 1;
       cam = { lat: cam.lat + (to.lat - cam.lat) * e, lon: cam.lon + fine(to.lon - cam.lon) * e, zoom: cam.zoom * (to.zoom / cam.zoom) ** e }; const fit = Math.min(1, Math.max(0.62, innerWidth / innerHeight * 1.25)), low = Math.min(0.5, 0.36 * 1.09 / (fit * cam.zoom));      // the cards cover the bottom, so the place sits above the middle
       return { yaw: -cam.lon * RAD, pitch: low - cam.lat * RAD, zoom: cam.zoom };
     });
-  }, leave() { sky.steer(null); document.removeEventListener('keydown', keys); } };
+  }, leave() { sky.steer(null); setTrails(null); document.removeEventListener('keydown', keys); } };
 }
 // The same trip for someone with the link: places, photos and moments, nothing to press.
 export function sharedTrip(e, url, clean) {

@@ -33,3 +33,15 @@ test('places survive a file, and a bad one is mended or dropped', () => {
 });
 test('dates can be just a year', () => { assert.deepEqual(timed(2014), { date: '2014-01-01', when: '2014' }); assert.deepEqual(timed(2014, 7, 3), { date: '2014-07-03', when: undefined }); assert.equal(whenText('2014-07'), 'July 2014'); assert.equal(fromFile(id(1), '---\nwhen: 2014\n---\n').date, '2014-01-01'); });
 test('letters apart', () => { assert.equal(apart('kitten', 'sitting', 4), 3); assert.equal(apart('a', 'abcdef', 2), 3); });
+
+test('the sun and moon stand where they should', async () => {
+  const { sunAt, moonAt } = await import('../personal/space.js'), near = (a, b, d) => assert.ok(Math.abs(((a - b + 540) % 360) - 180) < d, `${a} is not near ${b}`);
+  const june = sunAt(Date.UTC(2024, 5, 20, 20, 51)); near(june.lat, 23.44, 0.05); near(june.lon, -132.3, 0.6); const march = sunAt(Date.UTC(2024, 2, 20, 3, 6)); near(march.lat, 0, 0.05);
+  const t = Date.UTC(2024, 3, 8, 18, 21), s = sunAt(t), m = moonAt(t); near(s.lat, m.lat, 1.5); near(s.lon, m.lon, 2.5);      // the eclipse over North America
+  const f = Date.UTC(2024, 8, 18, 2, 34), s2 = sunAt(f), m2 = moonAt(f); near(s2.lon, m2.lon + 180, 3);      // a full moon is opposite the sun
+});
+test('every sample photo is there and says who took it', async () => {
+  const { SAMPLES, samplesFor } = await import('../personal/samples.js'), { existsSync, readdirSync } = await import('node:fs'); let n = 0;
+  for (const k of SAMPLES) for (const s of samplesFor(k)) { n++; assert.ok(existsSync(new URL('..' + s.src, import.meta.url)), s.src); assert.ok(s.by && s.title && /^https:\/\/www\.flickr\.com\//.test(s.link), s.src); }
+  assert.equal(n, readdirSync(new URL('../personal/samples', import.meta.url)).length); assert.equal(samplesFor('Kāneʻohe').length, 3); assert.equal(samplesFor('Vatican City').length, 3); assert.deepEqual(samplesFor('constructor'), []);
+});

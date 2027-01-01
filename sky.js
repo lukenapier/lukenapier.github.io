@@ -72,6 +72,7 @@ uniform float uCam, uSuck, uSwirl, uPulse, uOpen, uTurn, uAct, uPinN;
 uniform vec2 uLathe[${LATHE * 5}];
 uniform vec4 uHorse[24], uPins[24];
 uniform sampler2D uLand;
+uniform vec4 uSun;            // where the sun stands over the globe, and 1 when it counts
 out vec3 vCol;
 vec3 gCol, gN; float gOwn, gSolid;   // a shape can bring its own colour, and a surface direction so its back stays dim
 const float TAU = 6.2831853;
@@ -309,7 +310,7 @@ vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
       for (int i = 0; i < 5; i++) { la = asin(2. * q - 1.); lo = (w * 2. - 1.) * 3.14159; if (texture(uLand, vec2(w, la / 3.14159 + .5)).r > .5) { on = true; break; } q = h(q * 7.13 + a.z + float(i)); w = h(w * 5.7 + a.w + float(i) * 1.7); }
       if (!on) { la = asin(2. * a.x - 1.); if (r3 < .5) la = (floor(a.x * 12.) - 5.5) / 12. * 2.9; else lo = (floor(a.y * 24.) + .5) / 24. * TAU; }
       vec3 d = vec3(cos(la) * sin(lo), sin(la), cos(la) * cos(lo));
-      p = d * GR + g * (.012 + .9 * dust); gN = d; gSolid = 1.; c = on ? .18 + la * .16 : .62; e = on ? 1.25 : .28; loose = .03;
+      p = d * GR + g * (.012 + .9 * dust); gN = d; gSolid = 1.; c = on ? .18 + la * .16 : .62; e = on ? 1.25 : .28; loose = .03; e *= mix(1., mix(.34, 1.05, smoothstep(-.12, .4, dot(d, uSun.xyz))), uSun.w);
     }
   } else if (id == 11) {                          // down the rabbit hole: you are always falling
     float u = a.x; if (r3 < .4) u = (floor(a.x * 30.) + .5 + .1 * g.x) / 30.;      // rings
@@ -503,7 +504,7 @@ const config = () => { const s = now(); return [s.shape, s.folds, s.twist, s.mir
 export const make = (o) => { const base = SHAPES[o.shape] || { folds: 6, twist: 1, melt: 0.02, mirrors: 1, tilt: 0.3 }, p = PALETTES[o.palette ?? 0]; return { trails: 0.35, speed: 1, faces: base.faces, folds: base.folds, twist: base.twist, melt: base.melt, mirrors: base.mirrors, tilt: base.tilt, pal: p.stops, cycles: p.cycles, sway: 0.45, yaw: 0, ...o }; };
 
 const view = { yaw: 0.4, pitch: 0, vy: 0, tilt: SHAPES[set.shape].tilt, melt: set.melt, shift: 0, mouse: [0, 0], push: 0, pushGoal: 0, tint: [1, 1, 1, 0], tintGoal: 0, pal: PALETTES[set.palette].stops.map(rgb), turn: 0, act: 0, pulse: 0, pulseGoal: 0, open: 1, openGoal: 1, dim: 1, dimGoal: 1, zoom: 1, zoomGoal: 1, aim: null, seat: 0, seatGoal: 0, small: 1, smallGoal: 1 };
-let pilot = null, layer = null, been = null, resting = 0;
+let pilot = null, sun = [0, 0, 0, 0], pace = 2.6, layer = null, been = null, resting = 0;
 let galaxies = [], pins = [], trip = null, acting = null, onTap = null;
 let from = config(), to = config(), mix = 1, time = 20;
 
@@ -631,6 +632,9 @@ export const sky = {
   // While someone is steering the globe by hand, they say where the camera is on every frame.
   steer(fn) { pilot = fn; if (fn) view.aim = null; wake(); },
   layer(fn) { layer = fn; wake(); },
+  sun(d) { sun = [...d, 1]; },
+  // The shape in view gathers itself out of a drifting galaxy, over this many seconds.
+  gather(seconds = 3.5) { if (still.matches || !gl) return; to = config(); from = [SHAPE.spiral, 2, 1, 1]; mix = 0; pace = seconds; },
   // On a phone the shape can sit small at the top of a page. y: how high, from 0 in the middle to 1 at the top edge. null puts it back.
   head(y) { view.seatGoal = y === null ? 0 : y; view.smallGoal = y === null ? 1 : 0.4; wake(); },
   // Draw less for a moment, while someone scrolls or types.
@@ -732,7 +736,7 @@ function start() {
     if (acting) { acting.t += dt / acting.seconds; view.act = Math.min(1, acting.t); if (acting.t >= 1) { const d = acting.done; acting = null; d(); } }
     else view.act = 0;
     view.turn += dt * (0.85 + 6 * Math.sin(Math.PI * view.act)) * s.speed;
-    mix = Math.min(1, mix + dt / 2.6);
+    mix = Math.min(1, mix + dt / pace); if (mix >= 1) pace = 2.6;
     view.yaw += view.vy; view.vy *= Math.exp(-dt * 3);
     view.small += (view.smallGoal - view.small) * ease(4); view.seat += (view.seatGoal - view.seat) * ease(Math.abs(view.seatGoal - view.seat) < 0.5 ? 14 : 4);
     const fit = Math.min(1, Math.max(0.62, R.w / R.h * 1.25)); let lift = 0.12 + view.seat * 4.6 / (2.05 * fit);
@@ -782,11 +786,11 @@ function start() {
     gl.uniform3fv(u.uPal, view.pal.flat()); gl.uniform4fv(u.uTint, view.tint);
     f(u.uCam, cam); f(u.uSuck, suck); f(u.uSwirl, swirl); f(u.uPulse, view.pulse); f(u.uOpen, view.open); f(u.uTurn, view.turn); f(u.uAct, view.act); f(u.uPinN, pins.length);
     if (pins.length) gl.uniform4fv(u.uPins, pins.flatMap((p) => [p.lat * Math.PI / 180, p.lon * Math.PI / 180, p.dream ? 1 : 0, 0]));
-    bind(2, R.land, u.uLand);
+    gl.uniform4fv(u.uSun, sun); bind(2, R.land, u.uLand);
     if (thin > 0) gl.drawArrays(gl.POINTS, 0, drawn);
     if (layer && s.shape === SHAPE.globe) {
-      const show = (from[0] === SHAPE.globe || mix >= 1 ? 1 : mix * mix) * (trip ? (1 - gather) ** 2 * (trip.swapped ? 1 : 0.6) : 1);
-      layer(gl, { yaw: view.yaw, pitch: view.tilt + view.pitch, zoom: close, lift, fit, aspect, dpr: R.dpr, time, gain: show * (0.35 + 0.65 * view.dim), cam }, R);
+      const show = (from[0] === SHAPE.globe || mix >= 1 ? 1 : mix ** 3) * (trip ? (1 - gather) ** 2 * (trip.swapped ? 1 : 0.6) : 1);
+      layer(gl, { yaw: view.yaw, pitch: view.tilt + view.pitch, zoom: close, lift, fit, aspect, dpr: R.dpr, time, gain: show * (0.35 + 0.65 * view.dim), cam, ease: count / MAX }, R);
     }
 
     if (galaxies.length) {
