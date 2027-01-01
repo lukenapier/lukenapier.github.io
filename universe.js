@@ -128,7 +128,7 @@ export async function go() {
     document.body.classList.remove('diving', 'gone'); document.body.dataset.place = next.group.split(':')[0];
     document.title = next.title === 'lucashole' ? next.title : `${next.title} · lucashole`;
     $('edit').hidden = next.group !== 'home' || !sky.ok;
-    from?.leave?.(); $('room').scrollTop = 0; document.body.classList.remove('docked', 'stripped'); sky.head(null);
+    from?.leave?.(); $('room').scrollTop = 0; document.body.classList.remove('docked', 'stripped', 'bare'); sky.head(null);
     sky.pulse(0); sky.pins(next.pins || []); sky.open(next.open ?? true); sky.dim(next.dim ?? 1); sky.tap(next.tap || null);
     next.show();
     if (from) ($('room').querySelector('[autofocus]') || (next.group === 'home' || next.group === 'projects' ? null : $('room')))?.focus({ preventScroll: true });

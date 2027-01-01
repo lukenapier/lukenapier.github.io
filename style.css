@@ -154,14 +154,9 @@ article { text-shadow: 0 0 10px #020104, 0 0 3px #020104; }
 
 .edit .title { font: 400 30px/1.2 var(--serif); background: none; border: 0; padding: 8px 0; box-shadow: none; }
 .edit textarea { font: 400 19px/1.65 var(--serif); background: none; border: 0; padding: 4px 0; min-height: 30vh; resize: none; overflow: hidden; box-shadow: none; text-shadow: 0 0 8px #020104; }
-.kinds { display: flex; flex-wrap: wrap; gap: 0 18px; }
-.kinds label { cursor: pointer; position: relative; } .kinds input { position: absolute; opacity: 0; }
-.kinds span { display: flex; align-items: center; min-height: 44px; color: #b7b3c4; }
-.kinds :checked + span { color: var(--c); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
-.kinds :focus-visible + span { outline: 2px solid #22f0c0; }
 .hints { display: flex; flex-wrap: wrap; gap: 0 18px; font-size: 15px; } .hints button { color: #7df0d2; }
 .files-row { display: flex; align-items: center; gap: 14px; margin: 10px 0; }
-#pick:focus-visible { opacity: 0; } .files-row:focus-within .go { outline: 2px solid #22f0c0; outline-offset: 3px; }
+#pick:focus-visible { opacity: 0; } #pick:focus-visible ~ span, .files-row:has(#pick:focus-visible) label { outline: 2px solid #22f0c0; outline-offset: 3px; }
 .files { display: flex; flex-wrap: wrap; gap: 14px; } .files > div { display: grid; justify-items: center; } .files img { width: 104px; height: 104px; object-fit: cover; border-radius: 4px; } .files .name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .combo { position: relative; }
 #places { position: absolute; z-index: 2; left: 0; right: 0; top: 100%; max-height: 300px; overflow-y: auto; list-style: none; padding: 4px 0; background: #120c1c; border-radius: 0 0 8px 8px; }
@@ -264,3 +259,26 @@ canvas.over { position: absolute; inset: 0 0 auto; width: 100%; }
 .legend { position: absolute; left: 0; right: 0; bottom: calc(84px + env(safe-area-inset-bottom)); text-align: center; pointer-events: none !important; }
 footer:empty { display: none; }
 .around { align-items: center; }
+
+/* ---------- changing things, kept small ---------- */
+/* White buttons are for the one thing a page is for. Everything else that changes something is a quiet chip. */
+.tools2 .go, .spot .go, .spot .do button, .spot .do select, .tools2 .do button, .files-row > button, .files-row > label, .acts > div a, .acts > div button, .note button, .note .go { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; border: 0; border-radius: 18px; background: rgb(255 255 255 / .09); color: #dcd9e6 !important; font-size: 14px; font-weight: 400; text-decoration: none; cursor: pointer; }
+:is(.tools2, .spot, .files-row, .acts, .note) :is(.go, button:not(.shut), label:not(.check), a):hover { background: rgb(255 255 255 / .18); } .acts button.bad, .note button.bad { color: #ff8d9e !important; }
+.tools2 .do, .spot .do, .files-row, .acts > div:first-child, .more-acts { display: flex; flex-wrap: wrap; gap: 8px; } .more-acts[hidden] { display: none; } .acts { font-size: 14px; }
+@media (pointer: coarse) { .tools2 .go, .spot .go, .spot .do button, .tools2 .do button, .files-row > button, .files-row > label, .acts > div a, .acts > div button, .note button { min-height: 40px; } }
+.edit .title { font-size: 28px; padding: 4px 0; } .edit textarea { font-size: 18px; } .start .title { font-size: 30px; }
+.edit .meta, .edit .part, .edit .where { font-size: 14px; } .edit .meta { grid-template-columns: 62px minmax(0, 1fr); gap: 6px 12px; margin: 8px 0 0; } .edit .where { margin: 8px 0; max-width: 420px; }
+.edit :is(.meta, .part, .where, .when-in) :is(input:not([type=checkbox]), select) { min-height: 40px; padding: 4px 8px; background: none; border-bottom-color: #3b3549; } .edit :is(.meta, .part, .where, .when-in) select { background: #0b0714; } .edit .meta .tag { min-height: 32px; } .edit .meta select { width: fit-content; }
+.facts { margin: 18px 0 8px; } .facts summary { min-height: 44px; display: flex; align-items: center; gap: 8px; color: #a9a6b4; font-size: 14px; cursor: pointer; list-style: none; } .facts summary::-webkit-details-marker { display: none; } .facts summary::after { content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform .25s; } .facts[open] summary::after { transform: rotate(225deg) translate(-2px, -2px); }
+.page .stop h3 { font-size: 27px; } .stop h4 { font-size: 20px; } .stop .name :is(h3, h4) a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: 40px; } .stop .name :is(h3, h4) a:hover { color: #7df0d2; } .stop .name h3 button { min-height: 44px; } .route > .stop { padding: 4px 0 12px; } .stop::before { top: 21px; } .spot2::before { top: 17px; } .stop::after { top: 38px; } .stop .more { font-size: 20px; }
+.finder { max-width: 360px; } .finder input[type=text] { min-height: 40px; font-size: 16px; padding: 4px 2px; background: none; border-bottom-color: #3b3549; }
+
+/* ---------- the globe's own things ---------- */
+.pill { position: absolute; z-index: 1; top: calc(112px + env(safe-area-inset-top)); left: 18px; min-height: 44px; padding: 0 18px; border-radius: 22px; background: rgb(18 12 28 / .8); color: #f0eef5; font-size: 15px; } .glass { display: none; min-height: 44px; place-items: center; padding: 0 18px; border-radius: 22px; background: rgb(18 12 28 / .8); color: #f0eef5; font-size: 15px; }
+.drawer { position: absolute; z-index: 1; top: calc(164px + env(safe-area-inset-top)); left: 18px; width: 320px; max-height: calc(100dvh - 190px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 20px 14px; border-radius: 18px; background: rgb(11 7 20 / .88); font-size: 15px; color: #cfccd9; scrollbar-width: thin; scrollbar-color: #4a4458 transparent; } .drawer[hidden] { display: none; }
+.drawer .grab { display: none; width: 100%; min-height: 26px; position: relative; } .drawer .grab::before { content: ""; position: absolute; top: 4px; left: 50%; width: 42px; height: 5px; margin-left: -21px; border-radius: 3px; background: #5c566d; }
+.trip-list ol:not(.rows) { list-style: none; padding: 0; } .trip-list li { display: flex; align-items: center; } .trip-list ol:not(.rows) li :is(button, .all) { flex: 1; display: grid; text-align: left; padding: 7px 0; color: inherit; text-decoration: none; } .trip-list b { font: 400 19px/1.25 var(--serif); color: #f6f4fa; } .trip-list li :is(button, .all):hover b { color: #7df0d2; } .trip-list li > a:not(.all):not(.row) { display: flex; align-items: center; min-height: 44px; padding-left: 16px; color: #7df0d2; font-size: 14px; }
+.trip-list .do { display: flex; gap: 20px; } .trip-list .do a { display: inline-flex; align-items: center; min-height: 40px; color: #7df0d2; font-size: 14px; } .trip-list .near { margin-top: 12px; } .trip-list .near h3 { font-size: 14px; } .trip-list .near .row { padding: 7px 0; min-height: 0; } .trip-list .near .sigil { width: 34px; height: 34px; } .trip-list .near .what > span { display: none; } .trip-list .quiet { font-size: 13px; }
+.pins-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: #a9a6b4; } .pins-row select { font-size: 16px; min-height: 40px; background: none; border: 0; color: #cfccd9; } @media (pointer: fine) { .pins-row select { font-size: 13px; } } .pins-row option { background: #120c1c; } .drawer .credit { margin-top: 8px; font-size: 12px; } .drawer .credit a { color: inherit; }
+.globe .seek, .globe .pill, .globe .zoom { transition: opacity .25s; } .moving .globe :is(.seek, .pill, .zoom), .moving #dock { opacity: 0; pointer-events: none; }
+.spot { padding: 14px 20px calc(14px + env(safe-area-inset-bottom)); font-size: 15px; } .spot h2 { font-size: 22px; } .spot .rows .row { padding: 6px 0; min-height: 0; } .spot .rows { padding-right: 36px; }

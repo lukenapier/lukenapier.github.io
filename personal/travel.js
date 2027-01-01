@@ -6,7 +6,7 @@ import * as cities from './cities.js';
 import { blank, nameOf, newest, tripsOf, momentsOf, spotOf, isPhoto, connected, tagsOf } from './text.js';
 import { allPlaces, placeAt, placed, route, newKey, timed, whenText, readList, pinned, tuck, pieces } from './places.js';
 import { world } from './looks.js';
-import { P, calm, room, fill, steps, bar, sigil, thumb, day, dateOf, article, attached, tagLink, fading, unfade, said } from './ui.js';
+import { P, calm, room, fill, steps, sigil, thumb, day, dateOf, article, attached, tagLink, fading, unfade, said } from './ui.js';
 import { lightUp } from './globe.js';
 import { addPhotos, span } from './photos.js';
 import { pick } from './link.js';
@@ -53,21 +53,19 @@ const again = (t) => route(t).length > 1 && h('p', {}, h('a', { class: 'go', hre
 
 /* ---------- all trips ---------- */
 
-export function travelPage() {
-  let off; const open = () => { location.hash = `${P}/globe`; };
-  const draw = () => {
-    const list = store.entries(), trips = tripsOf(list).sort(newest), all = trips.flatMap((t) => pinsOf(list, t)); sky.pins(all);
+// The trips, newest first. fly(trip, [lat, lon, zoom]) takes the globe there; without it a row just opens the trip.
+export function tripList({ fly } = {}) {
+  const el = h('div', { class: 'trip-list' }), draw = () => {
+    const list = store.entries(), trips = tripsOf(list).sort(newest);
     const line = (t) => {
-      const inside = momentsOf(list, t.id), photos = allPlaces(t).flatMap((p) => p.photos || []).map(store.entry).filter(Boolean), pic = [...photos, ...[t, ...inside].flatMap((e) => [e, ...connected(list, e).filter(isPhoto)])].flatMap((e) => e.media).find((f) => f.thumb), show = () => look(pinsOf(list, t));
-      const names = (t.places || []).map((p) => p.name).join(', ');
-      return h('li', {}, h('a', { class: 'row', href: `${P}/e/${t.id}`, onpointerenter: show, onfocus: show }, pic ? h('span', { class: 'pic' }, thumb(pic)) : sigil(t), h('span', { class: 'what' }, h('b', {}, nameOf(t)), names && names !== nameOf(t) && h('span', {}, names), h('small', {}, [t.place?.dream ? 'Somewhere to go' : span([t, ...inside]), t.place?.name !== nameOf(t) && t.place?.name, inside.length > 0 && some(inside.length, 'moment')].filter(Boolean).join(' · ')))));
+      const inside = momentsOf(list, t.id), pins = pinsOf(list, t), f = frame(pins), open = `${P}/e/${t.id}`, what = [h('b', {}, nameOf(t)), h('small', {}, [t.place?.dream ? 'Somewhere to go' : span([t, ...inside]), pins.length > 1 && some(pins.length, 'pin')].filter(Boolean).join(' · '))];
+      return h('li', {}, fly && f ? [h('button', { type: 'button', onclick: () => fly(t, f) }, what), h('a', { href: open, 'aria-label': `Open ${nameOf(t)}` }, 'Open')] : h('a', { class: 'all', href: open }, what));
     };
-    fill('page list', h('div', { class: 'sky' }), h('h2', { style: '--c:#3df0b0' }, 'Travel'), h('p', { class: 'about links' }, h('a', { class: 'go', href: `${P}/globe` }, 'Explore the globe'), h('a', { class: 'plain2', href: `${P}/travel/list` }, 'Paste a list of trips')),
-      trips.length ? h('ol', { class: 'rows' }, trips.map(line)) : h('p', { class: 'none' }, store.status.state === 'busy' ? 'Looking…' : ['No trips yet. ', h('a', { href: `${P}/new/travel` }, 'Add the first one')]), samples(draw),
-      h('p', { class: 'small credit' }, 'City list from ', h('a', out('https://www.geonames.org/'), 'GeoNames'), ', ', h('a', out('https://creativecommons.org/licenses/by/4.0/'), 'CC BY 4.0'), ', repacked to fit here. Coasts and borders from ', h('a', out('https://www.naturalearthdata.com/'), 'Natural Earth'), '.'));
+    el.replaceChildren(...[h('p', { class: 'do' }, h('a', { href: `${P}/new/travel` }, 'New trip'), h('a', { href: `${P}/travel/list` }, 'Paste a list')), trips.length ? h('ol', {}, trips.map(line)) : h('p', { class: 'small' }, store.status.state === 'busy' ? 'Looking…' : 'No trips yet.'), samples(draw)].filter(Boolean));
   };
-  return { group: 'sec:travel', level: 2, scene: world(), title: 'Travel', tap: open, show() { lightUp(); ui.setGalaxies(null); steps(['personal', P], ['travel']); bar('', 'travel'); draw(); fading(0.9, 0.25); off = store.onChange(draw); const list = store.entries(), p = tripsOf(list).sort(newest).flatMap((t) => pinsOf(list, t))[0]; if (p) sky.face(p.lat, p.lon); }, leave() { off?.(); unfade(); } };
+  draw(); el.draw = draw; return el;
 }
+export const credit = () => h('p', { class: 'small credit' }, 'Towns from ', h('a', out('https://www.geonames.org/'), 'GeoNames'), ', ', h('a', out('https://creativecommons.org/licenses/by/4.0/'), 'CC BY 4.0'), ', repacked. Coasts from ', h('a', out('https://www.naturalearthdata.com/'), 'Natural Earth'), '.');
 
 /* ---------- a new trip: what it's called and when it was ---------- */
 
@@ -91,7 +89,7 @@ export function newTripPage() {
     ev?.preventDefault(); if (busy) return; e.title = name.value.trim(); if (!e.title && !spot) { said(note, { code: 1, message: 'Give the trip a name first.' }); return name.focus(); }
     if (!e.date) { if (dream.checked) Object.assign(e, { date: blank().date }); else { said(note, { code: 1, message: 'Which year was it?' }); return document.getElementById('year').focus(); } }
     busy = true; if (dream.checked) e.place = { dream: true };
-    try { if (spot) { if (spot.in) await openBook().catch(() => {}); e.places = tuck([], { key: newKey(), ...spot }, book); } await store.save(e); location.replace(`${P}/e/${e.id}`); } catch (x) { busy = false; said(note, x); }
+    try { if (spot) { if (spot.in) await openBook().catch(() => {}); e.places = tuck([], { key: newKey(), ...spot }, book); } await store.save(e); changing = e.id; location.replace(`${P}/e/${e.id}`); } catch (x) { busy = false; said(note, x); }
   };
   return { group: 'sec:travel', level: 2, still: true, scene: world(), dim: 0.28, title: 'New trip', show() {
     lightUp(); ui.setGalaxies(null); steps(['personal', P], ['travel', `${P}/travel`], ['new']); ui.foot(h('div', { class: 'bar' }, h('button', { class: 'write', onclick: make }, 'Make the trip'))); openBook().catch(() => {});
@@ -104,9 +102,9 @@ export function newTripPage() {
 /* ---------- places, as the line you travelled ---------- */
 
 // Draws the places of a trip. Everything that can be pressed comes from `own`, so a shared trip is the same thing without it.
-export function stops(places, { inside = () => [], extra = () => null, own = null } = {}) {
+export function stops(places, { inside = () => [], extra = () => null, own = null, to = null } = {}) {
   const stop = (p, parent) => h('li', { class: 'stop' + (parent ? ' spot2' : ''), 'data-key': p.key, tabindex: '-1' },
-    h('div', { class: 'name' }, h(parent ? 'h4' : 'h3', {}, own ? h('button', { type: 'button', 'aria-expanded': String(own.open === p.key), onclick: () => own.press(p) }, p.name) : p.name), (p.maybe || (own && !placed(p))) && h('small', {}, [p.maybe && 'maybe', own && !placed(p) && 'not on the map yet'].filter(Boolean).join(', ')), own && h('button', { type: 'button', class: 'more', 'aria-label': `Add to ${p.name}`, 'aria-expanded': String(own.open === p.key), onclick: () => own.press(p) }, '+')),
+    h('div', { class: 'name' }, h(parent ? 'h4' : 'h3', {}, own ? h('button', { type: 'button', 'aria-expanded': String(own.open === p.key), onclick: () => own.press(p) }, p.name) : to && placed(p) ? h('a', { href: to(p) }, p.name) : p.name), (p.maybe || (own && !placed(p))) && h('small', {}, [p.maybe && 'maybe', own && !placed(p) && 'not on the map yet'].filter(Boolean).join(', ')), own && h('button', { type: 'button', class: 'more', 'aria-label': `Add to ${p.name}`, 'aria-expanded': String(own.open === p.key), onclick: () => own.press(p) }, '+')),
     own?.open === p.key && own.tools(p, parent), extra(p), inside(p), p.spots?.length > 0 && h('ol', {}, p.spots.map((s) => stop(s, p))));
   return h('ol', { class: 'route' }, places.map((p) => stop(p, null)));
 }
@@ -176,6 +174,8 @@ export function listPage() {
 
 /* ---------- one trip ---------- */
 
+let changing = null;      // the trip being edited, until you press Done
+export const editTrip = (id) => { changing = id; };
 export function tripPage(id, { actions, connections, photosOf }, go = '') {
   let off, drawn, open = '', focus = '', later, busy = ''; const url = (f) => store.mediaUrl(f.file, f.type);
   // Small changes save here at once and go up together a moment later.
@@ -200,27 +200,29 @@ export function tripPage(id, { actions, connections, photosOf }, go = '') {
   };
   const press = (p) => { open = open === p.key ? '' : p.key; busy = ''; focus = ''; draw(); if (open && placed(p)) { turn.at(p.key); sky.face(p.lat, p.lon, { zoom: 6, hold: true }); } if (open) document.querySelector(`[data-key="${p.key}"] .name button`)?.focus({ preventScroll: true }); };
   const moment = (m) => h('div', { class: 'moment' }, !m.when && h('p', { class: 'small' }, day(m.date, true)), article(m, { url, photos: photosOf(m), small: true }), h('a', { class: 'small', href: `${P}/e/${m.id}`, 'aria-label': `Open ${nameOf(m)}` }, 'Open'));
+  const mode = (on) => { changing = on ? id : null; open = ''; drawn = ''; draw(); foot(); };
+  const foot = () => ui.foot(h('nav', { class: 'bar', 'aria-label': 'Trip' }, changing === id ? [h('button', { class: 'write', onclick: () => mode(false) }, 'Done'), h('button', { onclick: () => { const b = document.getElementById('add-place'); b.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); b.focus({ preventScroll: true }); } }, 'Add a place'), h('a', { href: `${P}/edit/${id}` }, 'Name and dates')] : [h('a', { href: `${P}/globe/at/${id}` }, 'Globe'), route(store.entry(id)).length > 1 && h('a', { href: `${P}/journey/${id}` }, 'Travel it again'), h('button', { onclick: () => mode(true) }, 'Edit')]));
   const draw = () => {
-    const list = store.entries(), t = store.entry(id); if (!t) return location.replace(`${P}/travel`);
-    const inside = momentsOf(list, id), all = [t, ...inside], shots = (p) => (p.photos || []).map(store.entry).filter(Boolean), now = JSON.stringify([open, busy, [...wrote.keys()], all.map((e) => [e.title, e.body, e.media, e.tags, e.date, e.when, e.place, e.places, e.at, connected(list, e).map((o) => [o.id, o.title])]), allPlaces(t).flatMap(shots).map((e) => [e.title, e.media])]); if (now === drawn) return; drawn = now;
+    const list = store.entries(), t = store.entry(id); if (!t) return location.replace(`${P}/travel`); const edit = changing === id;
+    const inside = momentsOf(list, id), all = [t, ...inside], shots = (p) => (p.photos || []).map(store.entry).filter(Boolean), now = JSON.stringify([edit, open, busy, [...wrote.keys()], all.map((e) => [e.title, e.body, e.media, e.tags, e.date, e.when, e.place, e.places, e.at, connected(list, e).map((o) => [o.id, o.title])]), allPlaces(t).flatMap(shots).map((e) => [e.title, e.media])]); if (now === drawn) return; drawn = now;
     const half = document.activeElement?.closest?.('.finder')?.querySelector('input'), typing = half && { id: half.id, text: half.value }, y = room.scrollTop;      // an update from another device must not eat what you are typing
     const loose = inside.filter((m) => !spotOf(list, m)), days = new Map(); for (const m of loose) { const k = m.when ? '' : m.date; days.set(k, [...(days.get(k) || []), m]); }
     const spots = (t.places || []).reduce((n, p) => n + (p.spots?.length || 1), 0), pics = (p) => { const s = shots(p); return s.length > 0 && h('div', { class: 'grid' }, s.map((e) => h('a', { class: 'tile', href: `${P}/e/${e.id}`, title: nameOf(e) }, thumb(e.media.find((f) => f.thumb)), e.title.trim() && h('span', {}, e.title)))); };
     fill('page read trip', h('div', { class: 'sky' }), article(t, { url, photos: photosOf(t).filter((o) => !allPlaces(t).some((p) => p.photos?.includes(o.id))), dates: [t.place?.dream ? '' : span(all), t.places?.length > 0 && some(spots, 'place'), inside.length > 0 && some(inside.length, 'moment')].filter(Boolean).join(' · '), quiet: true }),
-      again(t), tagsOf(t).length > 0 && h('div', { class: 'tags' }, tagsOf(t).map((x) => tagLink(x))),
-      h('section', { class: 'places' }, t.places?.length > 0 && stops(t.places, { inside: (p) => inside.filter((m) => m.at === p.key).map(moment), extra: (p) => [spelled(p, (w) => change(swap(store.entry(id).places, p.key, (x) => ({ ...x, name: w })))), pics(p)], own: { open, press, tools } }),
-        finder({ id: 'add-place', label: t.places?.length ? 'Add another place' : t.place?.dream ? 'Where would you go?' : 'Where did you go?', give: add('') }), h('p', { class: 'small' }, t.places?.length ? 'Press a place to add moments and photos to it.' : 'A country, a city, an island, a beach. Use commas to add several.')),
+      tagsOf(t).length > 0 && h('div', { class: 'tags' }, tagsOf(t).map((x) => tagLink(x))),
+      h('section', { class: 'places' }, t.places?.length > 0 && stops(t.places, { inside: (p) => inside.filter((m) => m.at === p.key).map(moment), extra: (p) => [spelled(p, (w) => change(swap(store.entry(id).places, p.key, (x) => ({ ...x, name: w })))), pics(p)], ...(edit ? { own: { open, press, tools } } : { to: (p) => `${P}/globe/at/${id}/${p.key}` }) }),
+        edit && finder({ id: 'add-place', label: t.places?.length ? 'Add another place' : t.place?.dream ? 'Where would you go?' : 'Where did you go?', give: add('') }), edit && h('p', { class: 'small' }, t.places?.length ? 'Press a place to add moments and photos to it.' : 'A country, a city, an island, a beach. Use commas to add several.')),
       [...days].map(([d, l]) => h('section', { class: 'day' }, h('h3', {}, d ? day(d, true) : 'Along the way'), l.map((m) => h('div', { class: 'moment' }, article(m, { url, photos: photosOf(m), small: true }), h('a', { class: 'small', href: `${P}/e/${m.id}`, 'aria-label': `Open ${nameOf(m)}` }, 'Open'))))),
-      h('div', { class: 'acts' }, h('div', {}, h('a', { class: 'plain2', href: `${P}/globe/at/${id}` }, 'See it on the globe'), h('a', { class: 'plain2', href: `${P}/new/travel/${id}` }, 'Add a moment from no place in particular'))), connections(t), actions(t));
+      edit && h('p', {}, h('a', { class: 'plain2', href: `${P}/new/travel/${id}` }, 'Add a moment from no place in particular')), connections(t), edit && actions(t, { bare: true }));
     room.scrollTop = y; const at = focus || typing?.id; focus = ''; const el = at && document.getElementById(at); if (el) { if (typing?.id === at && typing.text) el.value = typing.text; el.focus({ preventScroll: true }); if (el.getBoundingClientRect().bottom > innerHeight - 130) el.scrollIntoView({ block: 'center' }); }
     sky.pins(pinsOf(list, t));
   };
   const turn = following(() => store.entry(id), () => look(pinsOf(store.entries(), store.entry(id))));
-  const top = store.entry(id);
+  const top = store.entry(id); if (!top.places?.length) changing = id; else if (changing !== id) changing = null;
   return { group: 'sec:travel', level: 2, still: true, scene: world(), title: nameOf(top), tap: () => { location.hash = `${P}/globe/at/${id}`; }, show() {
-    lightUp(); ui.setGalaxies(null); steps(['personal', P], ['travel', `${P}/travel`], [nameOf(top).slice(0, 30)]); ui.dock?.({ section: 'travel', to: `${P}/new/travel/${id}`, label: `Add a moment to ${nameOf(top).slice(0, 30)}` }); ui.foot(h('nav', { class: 'bar', 'aria-label': 'Trip' }, h('a', { href: `${P}/globe/at/${id}` }, 'Globe'), h('button', { class: 'write', onclick: () => { const b = document.getElementById('add-place'); b.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); b.focus({ preventScroll: true }); } }, 'Add a place'), h('a', { href: `${P}/edit/${id}` }, 'Edit')));
-    if (placeAt(top, go)) open = go; look(pinsOf(store.entries(), top)); draw(); fading(0.95, 0.42); const fade = room.onscroll; room.onscroll = () => { fade(); turn(); }; off = store.onChange(draw);
-    if (open) document.querySelector(`[data-key="${open}"]`)?.scrollIntoView({ block: 'center' });
+    lightUp(); ui.setGalaxies(null); steps(['personal', P], ['travel', `${P}/travel`], [nameOf(top).slice(0, 30)]); ui.dock?.({ section: 'travel', to: `${P}/new/travel/${id}`, label: `Add a moment to ${nameOf(top).slice(0, 30)}` }); foot();
+    if (placeAt(top, go) && changing === id) open = go; look(pinsOf(store.entries(), top)); draw(); fading(0.95, 0.42); const fade = room.onscroll; room.onscroll = () => { fade(); turn(); }; off = store.onChange(draw);
+    if (placeAt(top, go)) document.querySelector(`[data-key="${go}"]`)?.scrollIntoView({ block: 'center' });
   }, leave() { off?.(); unfade(); clearTimeout(later); store.sync(); } };
 }
 // The trip again, one place at a time. Your finger moves the cards and the world together: halfway between two cards is halfway between two cities.
@@ -231,7 +233,7 @@ export function journeyPage(id, key, { photosOf }) {
     const shots = (p.photos || []).map(store.entry).filter(Boolean), inside = own ? momentsOf(list, id).filter((m) => m.at === p.key) : [];
     return h('section', { class: 'card2', 'aria-label': `${p.name}, ${n + 1} of ${stopsOf.length}` }, h('p', { class: 'small' }, [over?.name, p.maybe && 'maybe'].filter(Boolean).join(' · ') || t.title), h('h2', {}, p.name),
       shots.length > 0 && h('div', { class: 'grid' }, shots.map((e) => h('a', { class: 'tile', href: `${P}/e/${e.id}`, title: nameOf(e) }, thumb(e.media.find((f) => f.thumb))))), inside.map((m) => h('div', { class: 'moment' }, article(m, { url, photos: photosOf(m), small: true }))),
-      own && h('p', { class: 'do' }, h('a', { class: 'plain2', href: `${P}/new/travel/${id}/${p.key}` }, 'Add a moment'), h('a', { class: 'plain2', href: `${P}/e/${id}/${p.key}` }, shots.length || inside.length ? 'Open it in the trip' : 'Add photos')));
+      own && h('p', { class: 'do' }, h('a', { class: 'plain2', href: `${P}/new/travel/${id}/${p.key}` }, 'Add a moment'), h('a', { class: 'plain2', href: `${P}/e/${id}/${p.key}`, onclick: () => { if (!shots.length && !inside.length) editTrip(id); } }, shots.length || inside.length ? 'Open it in the trip' : 'Add photos')));
   };
   const row = h('div', { class: 'film sideways', tabindex: '0', role: 'group', 'aria-label': `Places in ${nameOf(t)}` }, stopsOf.map(card)), dots = h('p', { class: 'dots', 'aria-hidden': 'true' }, stopsOf.map(() => h('i'))), wide = () => row.children[1] ? row.children[1].offsetLeft - row.children[0].offsetLeft : row.clientWidth || 1;
   const spot = () => Math.max(0, Math.min(stopsOf.length - 1, row.scrollLeft / wide())), step = (k) => row.scrollTo({ left: (Math.round(spot()) + k) * wide(), behavior: calm.matches ? 'auto' : 'smooth' });

@@ -102,3 +102,8 @@ test('names, dates, scores and the turning point', () => {
   assert.equal(scoreText({ cp: -130 }), '−1.3'); assert.equal(scoreText({ mate: -3 }), '−M3'); assert.ok(chance({ cp: 100 }) > 0.1 && chance({ mate: -2 }) === -1);
   for (const n of everyNode(g.root)) assert.ok(n.pos);
 });
+
+test('arrows and circles drawn in a Lichess study come along, side lines and start included', () => {
+  const g = parsePgn('[Event "S: One"]\n[Site "https://lichess.org/study/abcdefgh/ijklmnop"]\n\n{ [%csl Gd4][%cal Ge2e4,Rd2d4] } { Look at the middle. }\n1. e4 { [%csl Re5,Yd5][%cal Bd1h5] } { Takes space. } 1... e5 (1... c5 { [%cal Yc5d4] }) *')[0], again = parsePgn(toPgn(g))[0];
+  for (const x of [g, again]) { const [e4] = x.root.kids, [, c5] = e4.kids; assert.deepEqual([x.root.csl, x.root.cal, x.root.text], [['Gd4'], ['Ge2e4', 'Rd2d4'], 'Look at the middle.']); assert.deepEqual([e4.csl, e4.cal, e4.text], [['Re5', 'Yd5'], ['Bd1h5'], 'Takes space.']); assert.deepEqual(c5.cal, ['Yc5d4']); }
+});

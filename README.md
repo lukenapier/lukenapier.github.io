@@ -6,9 +6,10 @@
   - `personal/` is the private part. It is only code. The writing itself lives in a separate private repo, `lucashole-private`, as Markdown files.
   - `personal/cities.txt` is every town over about 500 people, from [GeoNames](https://www.geonames.org/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), repacked by `tools/pack-cities.mjs`.
   - `personal/world.bin` is coastlines, borders and US state lines from [Natural Earth](https://www.naturalearthdata.com/) and the US Census, packed by `tools/pack-map.mjs`. The globe draws it with the towns as lights. No map server is ever asked, so nobody learns where you look.
-  - Chess games keep their moves, side lines and notes as standard PGN. Importing asks lichess.org; replaying and analysing do not.
+  - Chess games keep their moves, side lines and notes as standard PGN. Importing asks lichess.org; replaying and analysing do not. Arrows and circles are kept in it the way Lichess writes them (`%cal`, `%csl`), so they survive the trip in both directions.
   - Photos are entries of their own with names, tags and `albums`. Anything joins to anything through `links` (ids, counted from both sides) or `[[names]]`. A travel moment names its `trip`; a room in a rabbit hole names the one above it in `up`.
   - A trip keeps its `places` in its header, each with its own `spots`, pins and photo ids; a moment says which one it was `at`. `when` is there only if the day is not known ("2014"). `personal/places.js` reads pasted lists, and `cities.js` matches names even when misspelled.
+  - Header lines a version does not know are kept and written back, and entries are read again when `FORMAT` in `personal/text.js` goes up. Raise it whenever a header key is added, or a browser that synced with the older version will go on showing entries without it.
   - `phone.css` and `personal/phone.js` are what small screens get on top of the same pages: the bottom bar, quick adding, swipes and full-screen photos. Above 720px wide nothing there shows.
   - `app.webmanifest` and `icons/` let it live on a home screen. An iPhone keeps an icon's storage apart from Safari's, so Settings makes that icon from the pairing address.
   - `sw.js` keeps an offline copy on devices where the private part is set up. A new file the page needs must be added to its list.

@@ -16,6 +16,10 @@ test('an entry survives being written to a file and read back', () => {
   assert.deepEqual(fromFile(e.id, toFile(e)), e);
   assert.ok(isId(e.id));
 });
+test('header lines this version does not know are kept, so an old tab cannot erase newer things', () => {
+  const t = '---\ntitle: "Trip"\nsection: "travel"\ndate: "2014-01-01"\ntags: []\nmedia: []\nfuture: {"a":[1]}\n---\nhi', e = fromFile('20140101-0a1b2c3d', t);
+  assert.match(toFile({ ...e, title: 'New' }), /\nfuture: \{"a":\[1\]\}\n---\nhi$/); assert.deepEqual(fromFile(e.id, toFile(e)), e);
+});
 test('files edited by hand in another app still open', () => {
   const e = fromFile('20270101-0a1b2c3d', '---\r\ntitle: My day\r\ntags: [one, two]\r\nsection: nowhere\r\ndate: soon\r\n---\r\nhello');
   assert.equal(e.title, 'My day'); assert.deepEqual(e.tags, ['one', 'two']); assert.equal(e.section, 'journal'); assert.equal(e.date, '2027-01-01'); assert.equal(e.body, 'hello');

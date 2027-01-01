@@ -96,7 +96,7 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
   const whole = !game.errors.length, save = editable && whole;       // never write over a game that could not be read to the end
   let node = game.root, flipped = (orientation || game.head.Orientation) === 'black', text = body;
   let picked = null, drag = null, trails = false, writing = false, pen = null, guess = null, timer = 0, seen = false, ask = null, typed = '';
-  const undo = [], buttons = new Map();                             // node -> every place it is named
+  const undo = [], INKS = Object.entries(PENS), buttons = new Map();                             // node -> every place it is named
   const change = () => { if (save) onChange?.({ pgn: toPgn(game), body: text }); };
   const X = (i) => (flipped ? 7 - (i & 7) : i & 7) * 10, Y = (i) => (flipped ? 7 - (i >> 3) : i >> 3) * 10;
 
@@ -198,7 +198,7 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
   /* going from move to move */
   function go(to, { quiet = false } = {}) {
     const step = to.up === node, was = node; node = to; picked = null; ask = null; choose.hidden = true;
-    setMen(); paintMarks(); paintLight(); paintRibbon(); paintWho(); paintSay();
+    setMen(); paintMarks(); paintLight(); paintRibbon(); paintWho(); paintSay(); if (pen) paintTools();
     for (const n of [was, node]) for (const b of buttons.get(n) || []) { if (n === node) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
     prev.disabled = first.disabled = !node.up; next.disabled = last.disabled = !node.kids.length;
     analyse.href = 'https://lichess.org/analysis/standard/' + toFen(node.pos).replaceAll(' ', '_') + (flipped ? '?color=black' : '');
@@ -237,7 +237,7 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
     const note = (t, start, c = 'note-in') => h('p', { class: c }, lit(t, start));
     const walk = (from, started, deep) => {
       const parts = []; let p = null, num = true; const close = () => { p = null; num = true; }, put = (x) => { if (!p) parts.push(p = h('p', { class: 'line-in' })); p.append(x, ' '); };
-      const one = (n) => { if (n.before) { close(); parts.push(note(n.before, n.up)); } put(mark2(n, h('button', { type: 'button', class: 'mv' + (n.key ? ' star' : ''), onclick: () => { hop(n); if (writing && innerWidth < 900) say.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); } }, (n.ply % 2 || num) && h('small', {}, moveNumber(n)), n.san, glyphs(n) && h('i', { class: n.nags.some((g) => g === 2 || g === 4 || g === 6) ? 'bad' : '' }, glyphs(n))))); num = false; if (n.text) { close(); parts.push(note(n.text, n)); } };
+      const one = (n) => { if (n.before) { close(); parts.push(note(n.before, n.up)); } put(mark2(n, h('button', { type: 'button', class: 'mv' + (n.key ? ' star' : ''), onclick: () => { hop(n); if (writing && innerWidth < 900) say.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); } }, (n.ply % 2 || num) && h('small', {}, moveNumber(n)), n.san, glyphs(n) && h('i', { class: n.nags.some((g) => g === 2 || g === 4 || g === 6) ? 'bad' : '' }, glyphs(n)), n.csl.length + n.cal.length > 0 && h('i', { class: 'drawn', title: 'Has drawings', style: `--ink:${PENS[(n.cal[0] || n.csl[0])[0]][1]}` })))); num = false; if (n.text) { close(); parts.push(note(n.text, n)); } };
       if (started) one(from);
       for (let n = from; n.kids.length; n = n.kids[0]) { one(n.kids[0]); for (const k of n.kids.slice(1)) { close(); parts.push(h('div', { class: 'var' + (deep > 2 ? ' deep' : '') }, walk(k, true, deep + 1))); } }
       return parts;
@@ -257,9 +257,8 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
     if (writing) {
       const who = nameMove(node), label = node.up ? `A note on ${who}` : 'A note before the first move'; if (noteBox.value !== node.text) noteBox.value = node.text; noteBox.placeholder = label; noteBox.setAttribute('aria-label', label);
       const press = (on, label2, text2, fn, c = '') => h('button', { type: 'button', class: c, 'aria-pressed': String(!!on), 'aria-label': label2, title: label2, onclick: fn }, text2);
-      const bar2 = h('div', { class: 'marks' }, !pen && node.up && Object.entries(MARKS).map(([g, label2]) => press(node.nags.includes(+g), label2, GLYPHS[g], () => { const on = node.nags.includes(+g); node.nags = node.nags.filter((x) => x > 6); if (!on) node.nags.unshift(+g); change(); repaint(); })),
-        !pen && press(node.key, 'Key moment', '✦', () => { node.key = !node.key; if (node.key) thump(0.5); change(); repaint(); }, 'star'), press(pen, 'Draw arrows and circles', 'Draw', () => { pen = pen ? null : 'G'; el.classList.toggle('drawing', !!pen); paintSay(); }),
-        pen && Object.entries(PENS).map(([k, [n, c]]) => h('button', { type: 'button', class: 'ink', style: `--ink:${c}`, 'aria-pressed': String(pen === k), 'aria-label': n, title: n, onclick: () => { pen = k; paintSay(); } })));
+      const bar2 = h('div', { class: 'marks' }, node.up && Object.entries(MARKS).map(([g, label2]) => press(node.nags.includes(+g), label2, GLYPHS[g], () => { const on = node.nags.includes(+g); node.nags = node.nags.filter((x) => x > 6); if (!on) node.nags.unshift(+g); change(); repaint(); })),
+        press(node.key, 'Key moment', '✦', () => { node.key = !node.key; if (node.key) thump(0.5); change(); repaint(); }, 'star'));
       const more = h('div', { class: 'marks' }, node.up && !inMain(node) && h('button', { type: 'button', onclick: raise }, 'Make main line'), node.up && h('button', { type: 'button', onclick: cut }, 'Delete from here'));
       const had = say.contains(noteBox); if (had) { [...say.children].forEach((c) => c !== noteBox && c.remove()); say.append(bar2, more); } else say.replaceChildren(noteBox, bar2, more);      // moving the box would close the keyboard
       requestAnimationFrame(() => noteBox.isConnected && grow(noteBox)); return;
@@ -269,10 +268,16 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
   }
   function paintTools() {
     const b = (t, fn, on, title) => h('button', { type: 'button', onclick: fn, title, 'aria-pressed': on === undefined ? undefined : String(!!on) }, t);
-    tools.replaceChildren(...(guess ? [b('Show me', () => reveal()), b('Stop', () => stopGuess())] : [save && b(writing ? 'Done writing' : 'Write', () => write(!writing), undefined), b('Trails', () => { trails = !trails; paintTools(); paintLight(); }, trails, 'See every move so far as light'), b('Flip', flip, undefined, 'See it from the other side'),
+    if (pen) return tools.replaceChildren(...INKS.map(([k, [n, c]]) => h('button', { type: 'button', class: 'ink', style: `--ink:${c}`, 'aria-pressed': String(pen === k), 'aria-label': n, title: n, onclick: () => { pen = k; paintTools(); } })), ...(node.csl.length + node.cal.length ? [b('Clear', wipe)] : []), ...(undo.length ? [b('Undo', takeBack)] : []), b('Done', () => draws(false)), h('span', { class: 'hint' }, 'Drag for an arrow, press for a circle. Draw it again to take it off.'));
+    tools.replaceChildren(...(guess ? [b('Show me', () => reveal()), b('Stop', () => stopGuess())] : [save && b(writing ? 'Done writing' : 'Write', () => write(!writing), undefined), save && b('Draw', () => draws(true), undefined, 'Arrows and circles on the board. With a mouse, the right button always draws.'), b('Trails', () => { trails = !trails; paintTools(); paintLight(); }, trails, 'See every move so far as light'), b('Flip', flip, undefined, 'See it from the other side'),
       mainLine(game).length > 3 && b('Guess', startGuess, undefined, `Play it again and find ${SIDE[flipped ? 'b' : 'w']}’s moves`), undo.length > 0 && b('Undo', takeBack)].filter(Boolean)));
   }
   function flip() { flipped = !flipped; paintNames(); setMen(false); paintMarks(); paintLight(); paintTools(); if (save && !guess) { if (flipped) game.head.Orientation = 'black'; else delete game.head.Orientation; change(); } }
+
+  // Drawings belong to the position they were made on, and travel inside the PGN the way Lichess writes them.
+  function draws(on) { halt(); pen = on ? pen || 'G' : null; el.classList.toggle('drawing', !!pen); picked = null; paintMarks(); paintLight(); paintTools(); }
+  function redraw(n, csl, cal) { const was = [n.csl, n.cal]; n.csl = csl; n.cal = cal; did(() => { [n.csl, n.cal] = was; if (alive(n)) go(n, { quiet: true }); }); change(); repaint(); paintMarks(); paintTools(); }
+  const wipe = () => redraw(node, [], []);
 
   let essay = null;
   function write(on, focus) {
@@ -301,7 +306,7 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
 
   /* playing it again from memory */
   function startGuess() {
-    halt(); if (writing) write(false); const s = flipped ? 'b' : 'w'; let at = node; const todo = (n) => lineFrom(n).slice(1).some((k) => k.up.pos.turn === s); if (!todo(at)) at = game.root; if (!todo(at)) return;
+    halt(); if (pen) draws(false); if (writing) write(false); const s = flipped ? 'b' : 'w'; let at = node; const todo = (n) => lineFrom(n).slice(1).some((k) => k.up.pos.turn === s); if (!todo(at)) at = game.root; if (!todo(at)) return;
     guess = { side: s, right: 0, all: 0, miss: 0, hint: 0, ready: false }; el.classList.add('guessing'); paintTools(); go(at, { quiet: true }); wait(350);
   }
   const tell = (...t) => { say.replaceChildren(h('p', {}, ...t)); live.textContent = say.textContent; };
@@ -329,7 +334,7 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
   }
   face1.addEventListener('pointerdown', (ev) => {
     const i = over2(ev); if (i === null || drag) return; if (ask) { ask = null; choose.hidden = true; pick(null); setMen(); return; }
-    const ink = save && !guess && ((ev.button === 2 && (ev.shiftKey && ev.altKey ? 'Y' : ev.shiftKey ? 'R' : ev.altKey ? 'B' : 'G')) || (writing && pen && !ev.button && pen));
+    const ink = save && !guess && ((ev.button === 2 && (ev.shiftKey && ev.altKey ? 'Y' : ev.shiftKey ? 'R' : ev.altKey ? 'B' : 'G')) || (pen && !ev.button && pen));
     if (ink) { drag = { ink, from: i, to: i, id: ev.pointerId }; face1.setPointerCapture(ev.pointerId); paintMarks(); return; }
     if (ev.button) return; halt();
     if (picked !== null && picked !== i && drop(i)) return;
@@ -346,7 +351,7 @@ export function boardView({ pgn = '', body = '', editable = false, onChange, ori
   });
   const letGo = (ev) => {
     const d = drag; if (!d || ev.pointerId !== d.id) return; drag = null;
-    if (d.ink) { if (d.to !== null && ev.type === 'pointerup') { const k = d.to === d.from ? 'csl' : 'cal', name = d.to === d.from ? sqName(d.to) : sqName(d.from) + sqName(d.to), had = node[k].find((x) => x.slice(1) === name); node[k] = node[k].filter((x) => x.slice(1) !== name); if (!had || had[0] !== d.ink) node[k].push(d.ink + name); change(); } paintMarks(); return; }
+    if (d.ink) { if (d.to !== null && ev.type === 'pointerup') { const k = d.to === d.from ? 'csl' : 'cal', name = d.to === d.from ? sqName(d.to) : sqName(d.from) + sqName(d.to), had = node[k].find((x) => x.slice(1) === name), now = node[k].filter((x) => x.slice(1) !== name); if (!had || had[0] !== d.ink) now.push(d.ink + name); redraw(node, k === 'csl' ? now : node.csl, k === 'cal' ? now : node.cal); } else paintMarks(); return; }
     const m = men.find((o) => o.g.classList.contains('held')); m?.g.classList.remove('held'); under.querySelector('.over')?.remove();
     if (d.moved) { const t = ev.type === 'pointerup' ? over2(ev) : null; if (t === null || t === d.from || !drop(t)) { setMen(); if (t !== d.from) pick(null); } else if (ask && m) m.g.style.transform = `translate(${X(t)}px,${Y(t)}px)`; } else if (d.again) pick(null);
   };
@@ -413,16 +418,23 @@ export function newGamePage() {
   const open = (e) => location.replace(`${P}/e/${e.id}`);
   const keep = async (games, want) => { let e; for (const [i, g] of games.entries()) { e = entryFrom(g, want); if (want.ply) opening = { id: e.id, ply: want.ply }; await store.save(e, { quiet: i < games.length - 1 }); } if (games.length === 1) open(e); else location.replace(`${P}/chess`); };
   const guard = (fn) => async (...a) => { if (busy) return; busy = true; button.disabled = true; err.hidden = true; try { await fn(...a); } catch (x) { said(err, x.name === 'QuotaExceededError' ? { code: 1, message: 'This device is out of storage for the site.' } : x); } finally { busy = false; button.disabled = false; button.textContent = 'Bring it in'; } };
+  const clean = (link) => (/^https?:/.test(link || '') ? addressOf(readPaste(link)) : ''), have = (g) => { const at = clean(about(g).source); return at && store.entries().find((e) => e.section === 'chess' && clean(e.source) === at); };
+  // Several games came back: tick the ones to keep. The chapter the link pointed at starts ticked; without one, everything new does.
+  const choose = (games, want) => {
+    const aimed = want.chapter && games.find((g) => clean(about(g).source).endsWith('/' + want.chapter)), go = h('button', { type: 'button', class: 'go', onclick: guard(() => keep(on(), { ...want, chapter: undefined })) }), all = h('button', { type: 'button', onclick: () => { const full = on().length < games.length; for (const b of boxes) b.checked = full; count(); } });
+    const boxes = games.map((g) => h('input', { type: 'checkbox', checked: aimed ? g === aimed : !g.errors.length && !have(g), onchange: () => count() })), on = () => games.filter((g, i) => boxes[i].checked), count = () => { const n = on().length; go.disabled = !n; go.textContent = n === games.length ? `Bring in all ${n}` : n ? `Bring in ${n}` : 'Pick at least one'; all.textContent = n === games.length ? 'Select none' : 'Select all'; };
+    more.replaceChildren(h('div', { class: 'pick-head' }, h('h3', {}, `${games.length} ${want.study ? 'chapters' : 'games'}${games[0].head.StudyName ? ' in ' + games[0].head.StudyName : ''}`), all), h('ol', { class: 'picks' }, games.map((g, i) => { const old = have(g), a = about(g); return h('li', {}, h('label', {}, boxes[i], h('span', {}, h('b', {}, (want.study && a.chapter) || a.title || `Game ${i + 1}`), g.errors.length ? h('small', { class: 'bad' }, g.errors[0]) : h('small', {}, [old && 'You already have this one', want.study && a.title !== a.chapter && a.title, `${Math.ceil((mainLine(g).length - 1) / 2)} moves`].filter(Boolean).join(' · '))))); })), h('div', { class: 'pick-foot' }, go)); count(); more.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
+  };
   const bring = guard(async (force) => {
     more.replaceChildren(); const want = readPaste(box2.value); if (want.trouble) throw trouble(want.trouble);
-    const there = !force && addressOf(want) && store.entries().find((e) => e.section === 'chess' && e.source && addressOf(want) === addressOf(readPaste(e.source)));
+    const there = !force && want.game && store.entries().find((e) => e.section === 'chess' && e.source && addressOf(want) === addressOf(readPaste(e.source)));
     if (there) { more.replaceChildren(h('p', {}, 'You already have this one: ', h('a', { href: `${P}/e/${there.id}` }, nameOf(there)), '.'), h('button', { type: 'button', onclick: () => bring(true) }, 'Bring it in again')); return; }
     if (want.fen) { let g; try { g = newGame(want.fen); } catch (x) { throw trouble(x.message); } return keep([g], {}); }
     if (!want.pgn) button.textContent = 'Asking Lichess…';
-    const games = parsePgn(want.pgn || await fetchPgn(want), { unfold: !!want.pgn }), good = games.filter((g) => !g.variant && (g.root.kids.length || g.head.FEN || g.root.text || games.length > 1));
+    const games = parsePgn(want.pgn || await fetchPgn({ ...want, chapter: undefined }), { unfold: !!want.pgn }), good = games.filter((g) => !g.variant && (g.root.kids.length || g.head.FEN || g.root.text || games.length > 1));
     if (!good.length) throw trouble(games.find((g) => g.errors.length)?.errors[0] || 'There are no moves in that.');
-    if (good.length === 1) { const g = good[0]; if (!g.errors.length) return keep([g], want); err.textContent = g.errors[0]; err.hidden = false; if (g.root.kids.length) more.replaceChildren(h('button', { type: 'button', onclick: guard(() => keep([g], want)) }, 'Bring in the part that could be read')); return; }
-    more.replaceChildren(h('h3', {}, `${good.length} ${want.study ? 'chapters' : 'games'}. Which one?`), h('ol', { class: 'rows' }, good.map((g, i) => h('li', {}, h('button', { type: 'button', class: 'chapter', onclick: guard(() => keep([g], want)) }, h('b', {}, (want.study && about(g).chapter) || about(g).title || `Game ${i + 1}`), g.errors.length > 0 && h('small', { class: 'bad' }, g.errors[0]))))), h('button', { type: 'button', class: 'go', onclick: guard(() => keep(good, want)) }, `Bring in all ${good.length}`));
+    if (good.length === 1) { const g = good[0], old = !force && want.study && have(g); if (old) { more.replaceChildren(h('p', {}, 'You already have this one: ', h('a', { href: `${P}/e/${old.id}` }, nameOf(old)), '.'), h('button', { type: 'button', onclick: () => bring(true) }, 'Bring it in again')); return; } if (!g.errors.length) return keep([g], want); err.textContent = g.errors[0]; err.hidden = false; if (g.root.kids.length) more.replaceChildren(h('button', { type: 'button', onclick: guard(() => keep([g], want)) }, 'Bring in the part that could be read')); return; }
+    choose(good, want);
   });
   box2.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey || (!ev.shiftKey && !box2.value.includes('\n') && !!box2.value.trim()))) { ev.preventDefault(); bring(); } });
   const s = sectionOf('chess');

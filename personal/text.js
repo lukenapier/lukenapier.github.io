@@ -26,9 +26,12 @@ export function blank(section = 'journal') {
 
 /* ---------- file format: markdown with a small header, readable by Obsidian ---------- */
 
+// Raise this whenever a new key is added, so devices read again what an older version only half understood.
+export const FORMAT = 2;
 const KEYS = ['title', 'section', 'date', 'when', 'tags', 'place', 'places', 'media', 'links', 'albums', 'trip', 'at', 'up', 'pgn', 'source', 'look', 'share', 'created', 'updated'];
 export function toFile(e) {
   const head = KEYS.filter((k) => e[k] !== undefined && e[k] !== null).map((k) => `${k}: ${JSON.stringify(e[k])}`);
+  for (const [k, raw] of Object.entries(e.more || {})) if (!KEYS.includes(k)) head.push(`${k}: ${raw}`);
   return `---\n${head.join('\n')}\n---\n${e.body}`;
 }
 export function fromFile(id, text) {
@@ -39,8 +42,9 @@ export function fromFile(id, text) {
   e.date = dateFromId(id);
   for (const line of m[1].split(/\r?\n/)) {
     const i = line.indexOf(':'), k = line.slice(0, i).trim();
-    if (i < 1 || !KEYS.includes(k)) continue;
     const raw = line.slice(i + 1).trim();
+    if (/^[A-Za-z][\w-]*$/.test(k) && !KEYS.includes(k)) (e.more ||= {})[k] = raw;      // from a newer version, or added by hand: kept as it is
+    if (i < 1 || !KEYS.includes(k)) continue;
     let v; try { v = JSON.parse(raw); } catch { v = raw; }          // edited by hand, without quotes
     if (k === 'tags') v = Array.isArray(v) ? v.map(String) : String(v).replace(/[[\]"]/g, '').split(/[,\s]+/).filter(Boolean);
     if (k === 'media' && !Array.isArray(v)) continue;

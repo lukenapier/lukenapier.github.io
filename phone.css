@@ -1,5 +1,5 @@
 /* Small screens. Everything here either only exists on a phone or changes how the same page sits on one. */
-#dock, #strip, .drawer, .homeward { display: none; }
+#dock, #strip, .homeward { display: none; }
 
 /* ---------- sheets, pictures and the journey: any screen ---------- */
 .sheet { position: fixed; inset: auto 0 var(--kb, 0px); width: min(560px, 100vw); max-width: none; max-height: calc(100dvh - var(--kb, 0px) - 30px); margin: 0 auto; overflow-y: auto; border: 0; padding: 10px 20px calc(20px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; background: #0f0a1a; color: #cfccd9; font-size: 16px; overscroll-behavior: contain; }
@@ -51,13 +51,16 @@
   a.row { min-height: 72px; } .tile, a, button, label { -webkit-tap-highlight-color: transparent; } .moment .media, .stop .media { overflow: hidden; }
 
   /* ---------- writing ---------- */
-  .kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -20px 6px; padding: 0 20px; } .kinds label { flex: none; } .edit .title { font-size: 28px; } .files-row { flex-wrap: wrap; } .edit textarea { min-height: 24vh; }
+  .edit .title { font-size: 26px; } .files-row { flex-wrap: wrap; } .edit textarea { min-height: 20vh; }
   .fix { inset: auto 0 var(--kb, 0px); margin: 0; width: 100vw; border-radius: 22px 22px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 
   /* ---------- the globe ---------- */
-  .globe .zoom { display: none; } .docked .seek { top: calc(12px + env(safe-area-inset-top)); left: 14px; right: 14px; width: auto; } .docked .spot { bottom: calc(64px + env(safe-area-inset-bottom)); padding-bottom: 16px; z-index: 2; }
-  .drawer { position: absolute; inset: auto 0 calc(64px + env(safe-area-inset-bottom)); display: block; border-radius: 20px 20px 0 0; background: rgb(11 7 20 / .93); font-size: 16px; } .drawer .pull { position: relative; width: 100%; min-height: 54px; padding-top: 12px; color: #f0eef5; } .drawer .pull::before { content: ""; position: absolute; top: 8px; left: 50%; width: 42px; height: 5px; margin-left: -21px; border-radius: 3px; background: #5c566d; }
-  .drawer ol { list-style: none; max-height: 0; overflow-y: auto; padding: 0 20px; transition: max-height .35s cubic-bezier(.2, .8, .2, 1); visibility: hidden; } .drawer.open ol { max-height: 42dvh; visibility: visible; } .drawer li { display: flex; align-items: center; } .globe:has(.spot:not([hidden])) .drawer { display: none; } .drawer li button { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 54px; text-align: left; } .drawer li b { font: 400 21px/1.2 var(--serif); color: #f6f4fa; } .drawer li a { display: flex; align-items: center; min-height: 54px; padding-left: 16px; color: #7df0d2; }
+  .globe .zoom { display: none; } .docked .spot { bottom: 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 4; max-height: 40dvh; }
+  /* On the globe there is only the globe: no bar, just its signs, and even they step aside while you move it. */
+  .bare #strip { display: none; } .bare #dock { background: none; padding: 0 14px calc(2px + env(safe-area-inset-bottom)); transition: opacity .25s; } .bare #dock > * { min-height: 46px; text-shadow: none; } .bare #dock span { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; } .bare #dock svg { filter: drop-shadow(0 0 3px #020104) drop-shadow(0 0 6px #020104); } .bare #dock .plus { width: 44px; height: 44px; min-height: 44px; background: rgb(18 12 28 / .8); color: #f0eef5; } .bare #dock .plus svg { filter: none; }
+  .bare:has(.spot:not([hidden])) #dock, .bare:has(.drawer:not([hidden])) #dock { visibility: hidden; }
+  .bare .pill { top: calc(10px + env(safe-area-inset-top)); left: 12px; }
+  .seek.folds { top: calc(10px + env(safe-area-inset-top)); left: auto; right: 12px; width: auto; } .seek.folds .glass { display: grid; } .seek.folds input { display: none; } .seek.folds.open { left: 12px; width: auto; } .seek.folds.open .glass, .globe:has(.seek.open) .pill { display: none; } .seek.folds.open input { display: block; }
+  .drawer { inset: auto 0 0; width: auto; max-height: 62dvh; padding-bottom: calc(14px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; z-index: 4; } .drawer .grab { display: block; }
   .journey .deck { bottom: calc(76px + env(safe-area-inset-bottom)); } .card2 { max-height: 42dvh; } .journey .film { padding: 0 28px; } .legend { bottom: calc(136px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 720px) and (prefers-reduced-motion: reduce) { .drawer ol { transition: none; } }

@@ -1,6 +1,6 @@
 // The private part. Entries are markdown files in a private GitHub repo that only the owner's key can open.
 // On the device, the key and every cached file are encrypted with the owner's passphrase.
-import { toFile, fromFile, newId, nameOf, isId, isPhoto, connected, below } from './text.js';
+import { FORMAT, toFile, fromFile, newId, nameOf, isId, isPhoto, connected, below } from './text.js';
 import { allPlaces } from './places.js';
 import { takenAt } from './exif.js';
 
@@ -47,7 +47,7 @@ export const unseal = async (key, box) => new Uint8Array(await crypto.subtle.dec
 /* ---------- state ---------- */
 
 let key = null, token = '', branch = '', checked = false;
-const recs = new Map();      // id -> { entry, sha, dirty, gone, at }
+const recs = new Map();      // id -> { entry, sha, dirty, gone, at, v }, v being the version of the site that read it
 const drafts = new Map();    // id -> entry
 const urls = new Map();      // media path -> promise of an object URL
 const listeners = new Set();
@@ -197,14 +197,20 @@ async function once() {
     if (!id || !isId(id)) continue;
     seen.add(id);
     const rec = recs.get(id);
-    if (rec && (rec.sha === f.sha || rec.dirty || Date.now() - (rec.at || 0) < 60000)) continue;
-    jobs.push(async () => { const text = dec.decode(await blob(f.sha)); if (!recs.get(id)?.dirty) { recs.set(id, { entry: fromFile(id, text), sha: f.sha }); await keepRec(id); } });
+    if (rec && rec.v !== FORMAT && rec.dirty && rec.sha && !rec.gone) { jobs.push(() => mend(id, rec)); continue; }
+    if (rec && ((rec.sha === f.sha && rec.v === FORMAT) || rec.dirty || Date.now() - (rec.at || 0) < 60000)) continue;
+    jobs.push(async () => { const text = dec.decode(await blob(f.sha)); if (!recs.get(id)?.dirty) { recs.set(id, { entry: fromFile(id, text), sha: f.sha, v: FORMAT }); await keepRec(id); } });
   }
   await Promise.all(Array.from({ length: 6 }, async () => { while (jobs.length && key) await jobs.pop()(); }));
   for (const [id, rec] of recs) if (!seen.has(id) && !rec.dirty && Date.now() - (rec.at || 0) > 60000) { recs.delete(id); await del('files', 'e:' + id); }
   tell();
   await pushTogether();
   for (const [id, rec] of [...recs]) if (rec.dirty && key) await push(id, rec);
+}
+// Edited here, but read by a version that dropped what it did not know. Put that back before it goes up.
+async function mend(id, rec) {
+  const was = fromFile(id, dec.decode(await blob(rec.sha))), lost = {}; for (const k of ['places', 'when', 'at', 'more']) if (was[k] !== undefined && rec.entry[k] === undefined) lost[k] = was[k];
+  rec.entry = { ...rec.entry, ...lost }; rec.v = FORMAT; await keepRec(id);
 }
 // Many new or changed entries go up as one commit, which is far fewer requests than one per file.
 const sent = new Map();      // media path -> sha, uploaded but maybe not in a commit yet
@@ -279,9 +285,9 @@ async function settleConflict(id, rec, text) {
   const sha = (await r.json()).sha, theirs = dec.decode(await blob(sha));
   if (theirs !== text) {
     const copy = { ...rec.entry, id: newId(), title: nameOf(rec.entry) + ' (other copy)', share: undefined };
-    recs.set(copy.id, { entry: copy, dirty: true }); await keepRec(copy.id); again = true;
+    recs.set(copy.id, { entry: copy, dirty: true, v: FORMAT }); await keepRec(copy.id); again = true;
   }
-  recs.set(id, { entry: fromFile(id, theirs), sha }); await keepRec(id); tell();
+  recs.set(id, { entry: fromFile(id, theirs), sha, v: FORMAT }); await keepRec(id); tell();
 }
 async function removeFile(path, sha) {
   if (!sha || sha === 'there') {
@@ -297,7 +303,7 @@ async function removeFile(path, sha) {
 
 // quiet: keep it here now, and upload with the next sync.
 export async function save(e, { quiet = false } = {}) {
-  const rec = recs.get(e.id) || {};                           // same object: an upload may be holding on to it
+  const rec = recs.get(e.id) || { v: FORMAT };                           // same object: an upload may be holding on to it
   Object.assign(rec, { entry: { ...e, updated: new Date().toISOString() }, dirty: true, gone: false });
   recs.set(e.id, rec);
   await keepRec(e.id); await dropDraft(e.id, true); if (!quiet) { tell(); sync(); }

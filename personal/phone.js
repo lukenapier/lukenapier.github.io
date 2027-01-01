@@ -46,7 +46,7 @@ export function sheet(label, ...kids) {
 }
 function menu() {
   const link = (href, name, color) => h('a', { href, style: color && `--c:${color}` }, name);
-  sheet('All sections', h('nav', { class: 'places-list' }, SECTIONS.map((s) => link(`${P}/${s.id}`, s.name, s.color))), h('nav', { class: 'more-list' }, link(`${P}/globe`, 'The globe'), link(`${P}/web`, 'Rabbit hole web'), link(`${P}/stars`, 'Constellation'), link(`${P}/settings`, 'Settings'), link('#/', 'Leave for lucashole')));
+  sheet('All sections', h('nav', { class: 'places-list' }, SECTIONS.map((s) => link(`${P}/${s.id}`, s.name, s.color))), h('nav', { class: 'more-list' }, link(`${P}/web`, 'Rabbit hole web'), link(`${P}/stars`, 'Constellation'), link(`${P}/settings`, 'Settings'), link('#/', 'Leave for lucashole')));
 }
 let gone; export function flash(text, href) {
   document.querySelector('.flash')?.remove(); clearTimeout(gone);
@@ -91,7 +91,7 @@ function place(d, body) {
 let start = null;
 addEventListener('touchstart', (ev) => {
   const t = ev.touches[0], el = ev.target; start = null; if (!phone.matches || ev.touches.length > 1 || !(room.contains(el) || el.id === 'sky') || document.querySelector('dialog[open]')) return;
-  if (t.clientX < 26 || t.clientX > innerWidth - 26 || el.closest('input, textarea, select, audio, video, canvas:not(#sky), .sideways, .chess, .game')) return;      // the edges belong to the phone's own back swipe
+  if (t.clientX < 26 || t.clientX > innerWidth - 26 || el.closest('input, textarea, select, audio, video, canvas:not(#sky), .globe, .sideways, .chess, .game')) return;      // the edges belong to the phone's own back swipe
   start = { x: t.clientX, y: t.clientY, at: ev.timeStamp };
 }, { passive: true });
 addEventListener('touchend', (ev) => {
