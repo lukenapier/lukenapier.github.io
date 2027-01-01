@@ -2,23 +2,20 @@
 import { sky } from '../sky.js';
 import { h, ui, go } from '../universe.js';
 import * as store from './store.js';
-import { SECTIONS, sectionOf, blank, tagsOf, nameOf, linksOf, findByName, backlinks, newest, search, tagCounts, isVerse, blocks, plain, cleanTag, fold, today, isId } from './text.js';
-import { sectionScene, eye, lookOf, mark } from './looks.js';
+import { SECTIONS, sectionOf, blank, tagsOf, nameOf, linksOf, findByName, connected, renamed, newest, search, tagCounts, plain, cleanTag, cleanAlbum, albumsOf, isPhoto, tripOf, tripsOf, momentsOf, warren, below, fold, isId, today } from './text.js';
+import { sectionScene, eye, lookOf, mark, world, tunnel } from './looks.js';
 import * as cities from './cities.js';
-
-const room = document.getElementById('room');
-const P = '#/personal';
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const fill = (cls, ...kids) => { room.className = cls; room.replaceChildren(...kids.flat(9).filter(Boolean)); };
-const day = (d, long) => new Date(d + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric', ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) });
-const svg = (tag, props, ...kids) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...kids); return el; };
-const sigil = (e) => { const m = mark(e); return svg('svg', { viewBox: '-17 -17 34 34', class: 'sigil', 'aria-hidden': 'true' }, svg('path', { d: m.path, fill: 'none', stroke: m.color, 'stroke-width': 1.3 }), svg('path', { d: m.path, fill: 'none', stroke: m.color2, 'stroke-width': 1.3, transform: 'scale(.52) rotate(24)' })); };
-const said = (el, e) => { el.textContent = e.code ? e.message : 'Something went wrong. Try again.'; el.hidden = false; if (!e.code) console.error(e); };
+import { room, P, calm, fill, day, svg, sigil, said, steps, paintBar, bar, tagLink, thumb, row, rows, fading, unfade, article } from './ui.js';
+import { photosPage, trayPage, around, split, addPhotos } from './photos.js';
+import { travelPage, tripPage } from './travel.js';
+import { globePage, lightUp, MAP } from './globe.js';
+import { holesPage, roomPage, webPage, sharedHole, sourceOf, mine } from './rabbit.js';
+import { pick, connectTo } from './link.js';
 
 /* ---------- which page ---------- */
 
-export async function plan([top, a, b]) {
-  if (top === 's') return sharedPage(a, b);
+export async function plan([top, a, b, c]) {
+  if (top === 's') return sharedPage(a, b, c);
   let open = false, trouble = null;
   try { open = await store.resume(); } catch (e) { trouble = e; }
   if (top === 'pair') return gate({ code: a, group: 'personal' });
@@ -28,9 +25,23 @@ export async function plan([top, a, b]) {
   if (a === 'search') return searchPage(b ? decodeURIComponent(b) : '');
   if (a === 'stars') return starsPage();
   if (a === 'settings') return settingsPage();
-  if (a === 'new') { const e = blank(b); await store.keepDraft(e); return { redirect: `${P}/edit/${e.id}` }; }
+  if (a === 'photos' && b === 'add') return trayPage('add', c ? decodeURIComponent(c) : '');
+  if (a === 'photos' && b === 'sort') return trayPage('sort');
+  if (a === 'photos') return photosPage(b === 'album' && c ? decodeURIComponent(c) : '');
+  if (a === 'new' && b === 'photos') return { redirect: `${P}/photos/add` };
+  if (a === 'chess' || (a === 'new' && b === 'chess') || (a === 'e' && store.entry(b)?.section === 'chess')) { const m = await import('./chess.js'); return a === 'e' ? m.gamePage(b, { actions, connections }) : a === 'new' || b === 'new' ? m.newGamePage() : m.chessPage(); }
+  if (a === 'travel') return travelPage();
+  if (a === 'globe') return globePage(b, c);
+  if (a === 'rabbit') return holesPage();
+  if (a === 'hole') return roomPage(sourceOf(b), b, { actions });
+  if (a === 'web') return webPage(b ? sourceOf(b) : mine(), b);
+  if (a === 'new') {
+    const e = blank(b), from = isId(c || '') && store.entry(c);
+    if (from?.section === 'travel' && b === 'travel') Object.assign(e, { trip: from.id, date: momentsOf(store.entries(), from.id).at(-1)?.date || from.date });
+    if (from?.section === 'rabbit' && b === 'rabbit') e.up = from.id;
+    await store.keepDraft(e); return { redirect: `${P}/edit/${e.id}` }; }
   if (a === 'edit') return editPage(b);
-  if (a === 'e') return entryPage(b);
+  if (a === 'e') { const e = store.entry(b); return e?.section === 'rabbit' ? { redirect: `${P}/hole/${b}` } : e?.section === 'travel' && !tripOf(store.entries(), e) ? tripPage(b, { actions, connections, photosOf: store.shownPhotos }) : entryPage(b); }
   if (SECTIONS.some((s) => s.id === a)) return sectionPage(a);
   return { redirect: P };
 }
@@ -54,25 +65,9 @@ async function offline() {
   try {
     await sw.register('/sw.js'); await sw.ready;
     if (!sw.controller) await new Promise((ok) => { sw.addEventListener('controllerchange', ok, { once: true }); setTimeout(ok, 5000); });
-    if (!await caches.match(cities.FILE)) await (await fetch(cities.FILE)).arrayBuffer();     // passing through sw.js is what keeps it
+    for (const big of [cities.FILE, MAP]) if (!await caches.match(big)) await (await fetch(big)).arrayBuffer();     // passing through sw.js is what keeps it
   } catch (e) { console.warn('No offline copy yet:', e.message); }
 }
-const steps = (...x) => ui.trail(['lucashole', '#/'], ...x);
-
-/* ---------- bar at the bottom ---------- */
-
-const statusEl = h('a', { class: 'status', href: P + '/settings', role: 'status' });
-function paintBar() {
-  const s = store.status;
-  statusEl.textContent = { busy: s.text + '…', saved: '', offline: 'Offline, kept here', trouble: 'Not saved to GitHub yet' }[s.state] || '';
-  statusEl.classList.toggle('bad', s.state === 'trouble');
-}
-function bar(at, section = 'journal') {
-  paintBar();
-  const link = (id, name) => h('a', { href: `${P}/${id}`, 'aria-current': at === id ? 'page' : undefined }, name);
-  ui.foot(h('nav', { class: 'bar', 'aria-label': 'Personal' }, link('search', 'Search'), h('a', { class: 'write', href: `${P}/new/${section === 'photos' ? 'photos' : section}` }, section === 'photos' ? 'Add photos' : section === 'palabras' ? 'Add a word' : 'Write'), link('stars', 'Constellation')), statusEl);
-}
-
 /* ---------- getting in ---------- */
 
 function gate({ code, vault, trouble, deep }) {
@@ -130,43 +125,24 @@ function hub() {
   };
   return { group: 'personal', level: 1, scene: eye(), title: 'Personal', tap: () => { location.hash = `${P}/new/journal`; }, show() { steps(['personal'], ['settings', P + '/settings']); bar(); draw(); off = store.onChange(draw); }, leave() { off?.(); } };
 }
-const written = (d) => d.title.trim() || d.body.trim() || d.media.length;
+const written = (d) => d.title.trim() || d.body.trim() || d.media.length || d.links?.length;
 
 /* ---------- lists ---------- */
 
-const tagLink = (t, n) => h('a', { class: 'tag', href: `${P}/search/${encodeURIComponent('#' + t)}` }, '#' + t, n > 1 && h('small', {}, n));
-function thumb(f, e) {
-  const img = h('img', { alt: f.name?.replace(/\.\w+$/, '') || '', loading: 'lazy', draggable: false });
-  store.mediaUrl(f.thumb || f.file, f.type).then((u) => { img.src = u; }, () => { img.replaceWith(h('span', { class: 'lost' }, 'Not loaded')); });
-  return e ? h('a', { href: `${P}/e/${e.id}`, title: nameOf(e) }, img) : img;
-}
-function row(e) {
-  const pic = e.media.find((f) => f.thumb), text = plain(e.body).split('\n').filter((l) => l.trim()), lead = (e.title.trim() ? text : text.slice(1)).join(' ').slice(0, 150);
-  return h('li', {}, h('a', { class: 'row', href: `${P}/e/${e.id}` }, pic ? h('span', { class: 'pic' }, thumb(pic)) : sigil(e), h('span', { class: 'what' }, h('b', { lang: e.section === 'palabras' ? 'es' : undefined }, nameOf(e)), lead && h('span', {}, lead), h('small', {}, [day(e.date), e.place?.name !== nameOf(e) && e.place?.name, tagsOf(e).slice(0, 4).map((t) => '#' + t).join(' '), store.isWaiting(e.id) && 'not uploaded yet'].filter(Boolean).join(' · ')))));
-}
-const rows = (list) => h('ol', { class: 'rows' }, list.map(row));
-// The shape fades back as you scroll into the words.
-function fading(top, bottom) { const f = () => sky.dim(top + (bottom - top) * Math.min(1, room.scrollTop / (innerHeight * 0.35))); room.onscroll = f; f(); }
-const unfade = () => { room.onscroll = null; };
-
 function sectionPage(id) {
   const s = sectionOf(id); let off, pick = '';
-  const pinsNow = () => store.entries().filter((e) => e.place && Number.isFinite(e.place.lat)).sort(newest).map((e) => e.place);
   const draw = () => {
     const all = inSection(id), tags = tagCounts(all).slice(0, 14), list = pick ? all.filter((e) => tagsOf(e).includes(pick)) : all;
     const chips = tags.length > 1 && h('div', { class: 'tags' }, tags.map(([t, n]) => h('button', { class: 'tag', 'aria-pressed': String(t === pick), onclick: () => { pick = t === pick ? '' : t; draw(); } }, '#' + t, n > 1 && h('small', {}, n))));
     let body;
-    if (!all.length) body = h('p', { class: 'none' }, store.status.state === 'busy' ? 'Looking…' : ['Nothing here yet. ', h('a', { href: `${P}/new/${id}` }, { photos: 'Add your first photos', palabras: 'Add your first word', travel: 'Pin your first place' }[id] || 'Write the first one')]);
-    else if (id === 'photos') body = h('div', { class: 'grid' }, list.flatMap((e) => e.media.filter((f) => f.thumb).map((f) => thumb(f, e))));
+    if (!all.length) body = h('p', { class: 'none' }, store.status.state === 'busy' ? 'Looking…' : ['Nothing here yet. ', h('a', { href: `${P}/new/${id}` }, id === 'palabras' ? 'Add your first word' : 'Write the first one')]);
     else if (id === 'palabras') body = h('dl', { class: 'words' }, list.map((e) => h('div', {}, h('dt', { lang: 'es' }, h('a', { href: `${P}/e/${e.id}` }, nameOf(e))), h('dd', {}, plain(e.body).split('\n')[0]))));
     else if (id === 'journal') { const months = new Map(); for (const e of list) { const m = new Date(e.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); months.set(m, [...(months.get(m) || []), e]); } body = [...months].map(([m, l]) => h('section', {}, h('h3', {}, m), rows(l))); }
     else body = rows(list);
-    fill('page list', h('div', { class: 'sky' }), h('h2', { style: `--c:${s.color}` }, s.name), h('p', { class: 'about' }, s.about), chips, body,
-      id === 'travel' && h('p', { class: 'small credit' }, 'City list from ', h('a', { href: 'https://www.geonames.org/', target: '_blank', rel: 'noopener noreferrer' }, 'GeoNames'), ', ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener noreferrer' }, 'CC BY 4.0'), ', repacked to fit here.'));
-    if (id === 'travel') sky.pins(pinsNow());
+    fill('page list', h('div', { class: 'sky' }), h('h2', { style: `--c:${s.color}` }, s.name), h('p', { class: 'about' }, s.about), chips, body);
   };
-  return { group: 'sec:' + id, level: 2, scene: sectionScene(id), title: s.name, pins: id === 'travel' ? pinsNow() : [],
-    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase()]); bar('', id); draw(); fading(0.7, 0.2); off = store.onChange(draw); if (id === 'travel') { const p = pinsNow()[0]; if (p) sky.face(p.lat, p.lon); } }, leave() { off?.(); unfade(); } };
+  return { group: 'sec:' + id, level: 2, scene: sectionScene(id), title: s.name,
+    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase()]); bar('', id); draw(); fading(0.7, 0.2); off = store.onChange(draw); }, leave() { off?.(); unfade(); } };
 }
 
 function searchPage(q) {
@@ -185,75 +161,34 @@ function searchPage(q) {
 
 /* ---------- reading ---------- */
 
-function words(parts, { links = true } = {}) {
-  return parts.map((p) => {
-    if (typeof p === 'string') return p;
-    if (p.t === 'b') return h('strong', {}, words(p.kids, { links })); if (p.t === 'i') return h('em', {}, words(p.kids, { links })); if (p.t === 'code') return h('code', {}, p.text);
-    if (p.t === 'a') return h('a', { href: p.href, target: '_blank', rel: 'noopener noreferrer' }, p.text);
-    if (!links) return p.t === 'tag' ? '' : p.text;
-    if (p.t === 'tag') return tagLink(p.text);
-    const to = findByName(store.entries(), p.text);
-    return to ? h('a', { class: 'wiki', href: `${P}/e/${to.id}` }, p.text) : h('a', { class: 'wiki missing', href: '#', title: 'Not written yet. Press to start it.', onclick: async (ev) => { ev.preventDefault(); const e = { ...blank('rabbit'), title: p.text }; await store.keepDraft(e); location.hash = `${P}/edit/${e.id}`; } }, p.text);
-  });
+// What a piece is joined to, and the button to join more. Photos are shown with the piece itself.
+function connections(e) {
+  const list = store.entries(), all = connected(list, e), trip = tripOf(list, e), others = all.filter((o) => o.id !== trip?.id && (e.section === 'photos' || !isPhoto(o)));
+  return h('section', { class: 'near' }, others.length > 0 && [h('h3', {}, 'Connected'), rows(others)], h('button', { class: 'join', onclick: () => connectTo(store.entry(e.id) || e, connected(store.entries(), e)) }, all.length ? 'Connect more' : 'Connect something'));
 }
-function prose(text, opts) {
-  let n = 0; const line = (l) => h('span', { class: 'line', style: `--n:${Math.min(n++, 40)}` }, words(l, opts));
-  return blocks(text).map((b) => b.t === 'hr' ? h('hr') : b.t === 'h' ? h('h3', {}, line(b.lines[0])) : b.t === 'list' ? h('ul', {}, b.lines.map((l) => h('li', {}, line(l)))) : h(b.t === 'quote' ? 'blockquote' : 'p', {}, b.lines.map((l, i) => [i > 0 && h('br'), line(l)])));
-}
-// Music moves the shape.
-let ear = null;
-function listen(el) {
-  el.addEventListener('play', () => {
-    try {
-      ear ||= new AudioContext(); ear.resume();
-      if (!el.tap) { const src = ear.createMediaElementSource(el); el.tap = ear.createAnalyser(); el.tap.fftSize = 256; el.tap.smoothingTimeConstant = 0.6; src.connect(el.tap); el.tap.connect(ear.destination); }
-      const bins = new Uint8Array(el.tap.frequencyBinCount);
-      const beat = () => { if (el.paused || !el.isConnected) { if (!el.isConnected) el.pause(); sky.pulse(0); return; } el.tap.getByteFrequencyData(bins); let s = 0; for (let i = 1; i < 14; i++) s += bins[i]; sky.pulse(Math.min(1.6, (s / 13 / 255) ** 2 * 2)); requestAnimationFrame(beat); };
-      beat();
-    } catch { /* it still plays */ }
-  });
-  return el;
-}
-function attached(list, url) {
-  return list.map((f) => {
-    const kind = f.type.split('/')[0];
-    const el = kind === 'image' ? h('img', { alt: f.name?.replace(/\.\w+$/, '') || '', width: f.w ? String(f.w) : undefined, height: f.h ? String(f.h) : undefined }) : kind === 'video' ? h('video', { controls: true, playsinline: 'true', preload: 'metadata' }) : listen(h('audio', { controls: true, 'aria-label': f.name || 'Recording' }));
-    const box = h('figure', { class: kind }, el, kind === 'audio' && f.name && h('figcaption', {}, f.name.replace(/\.\w+$/, '')));
-    Promise.resolve(url(f)).then((u) => { el.src = u; }, () => box.replaceChildren(h('p', { class: 'bad' }, `${f.name || 'This file'} could not be loaded. It may need a connection.`)));
-    return box;
-  });
-}
-function article(e, { shared = false, url }) {
-  const head = e.title.trim() || (e.place?.name ?? '');
-  return h('article', { class: isVerse(e) ? 'verse' : e.section === 'palabras' ? 'palabra' : '' }, head && h('h2', { lang: e.section === 'palabras' ? 'es' : undefined }, head),
-    h('p', { class: 'when' }, [day(e.date, true), e.place && (e.place.name !== head ? e.place.name + (e.place.in && e.place.in !== e.place.name ? ', ' + e.place.in : '') : e.place.in !== head && e.place.in), e.place?.dream && 'somewhere to go'].filter(Boolean).join(' · ')),
-    e.media.length > 0 && h('div', { class: 'media' }, attached(e.media, url)), h('div', { class: 'prose' }, prose(e.body, { links: !shared })));
-}
-
 function entryPage(id) {
-  const first = store.entry(id);
+  const first = store.entry(id), trip = first && tripOf(store.entries(), first);
   let off, drawn;
   const draw = () => {
     const e = store.entry(id);
     if (!e) { if (drawn !== 0) { drawn = 0; fill('page', h('div', { class: 'sky' }), h('p', { class: 'none' }, store.status.state === 'busy' ? 'Looking…' : 'This one is not here. It may have been deleted.')); } return; }
-    const same = JSON.stringify([e.title, e.body, e.tags, e.media, e.date, e.place, e.section]);   // sharing or a new look must not restart the page or the music
+    const list = store.entries(), mine = tagsOf(e), joined = connected(list, e);
+    const same = JSON.stringify([e.title, e.body, e.tags, e.media, e.date, e.place, e.section, e.albums, joined.map((o) => [o.id, o.title])]);   // sharing or a new look must not restart the page or the music
     if (drawn === same) return; drawn = same;
-    const list = store.entries(), mine = tagsOf(e), from = backlinks(list, e), to = linksOf(e).map((n) => findByName(list, n)).filter(Boolean);
-    const near = list.filter((o) => o.id !== e.id && !from.includes(o) && !to.includes(o)).map((o) => [tagsOf(o).filter((t) => mine.includes(t)).length, o]).filter((x) => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 4).map((x) => x[1]);
-    fill('page read', h('div', { class: 'sky' }), article(e, { url: (f) => store.mediaUrl(f.file, f.type) }),
-      mine.length > 0 && h('div', { class: 'tags' }, mine.map((t) => tagLink(t))),
-      from.length > 0 && h('section', { class: 'near' }, h('h3', {}, 'Links here'), rows(from)), near.length > 0 && h('section', { class: 'near' }, h('h3', {}, 'Nearby'), rows(near)), actions(e));
+    const near = list.filter((o) => o.id !== e.id && !joined.includes(o)).map((o) => [tagsOf(o).filter((t) => mine.includes(t)).length, o]).filter((x) => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 4).map((x) => x[1]);
+    fill('page read' + (e.section === 'photos' ? ' picture' : ''), h('div', { class: 'sky' }), article(e, { url: (f) => store.mediaUrl(f.file, f.type), photos: e.section === 'photos' ? [] : store.shownPhotos(e) }), isPhoto(e) && around(e),
+      mine.length > 0 && h('div', { class: 'tags' }, mine.map((t) => tagLink(t))), connections(e), near.length > 0 && h('section', { class: 'near' }, h('h3', {}, 'Same tags'), rows(near)), actions(e));
   };
-  const s = sectionOf(first?.section);
-  return { group: 'sec:' + s.id, level: 2, still: true, scene: lookOf(first || { id }), title: first ? nameOf(first) : 'Not found',
-    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase(), `${P}/${s.id}`]); bar('', s.id); draw(); fading(0.5, 0.16); off = store.onChange(draw); }, leave() { off?.(); unfade(); } };
+  const s = sectionOf(first?.section), there = trip || first?.section === 'travel';
+  return { group: 'sec:' + s.id, level: 2, still: true, scene: there ? world() : lookOf(first || { id }), title: first ? nameOf(first) : 'Not found', pins: there && first.place ? [first.place] : [],
+    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase(), `${P}/${s.id}`], ...(trip ? [[nameOf(trip).slice(0, 30), `${P}/e/${trip.id}`]] : [])); if (trip) bar('', 'travel', { to: `${P}/new/travel/${trip.id}`, label: 'Add a moment' }); else bar('', s.id); if (there) { lightUp(); if (Number.isFinite(first.place?.lat)) sky.face(first.place.lat, first.place.lon, { zoom: 5, hold: true }); } draw(); fading(there ? 0.9 : 0.5, 0.16); off = store.onChange(draw); }, leave() { off?.(); unfade(); } };
 }
 function actions(e) {
   const note = h('div', { class: 'note', role: 'status' }), say = (...x) => note.replaceChildren(...x.flat(9).filter(Boolean));
   const now = () => store.entry(e.id) || e;
   const shareBox = () => {
     const s = now().share;
-    if (!s) { say(h('p', {}, 'Anyone with the link will see only this piece: its title, date, words, photos and music. Not your tags, places or anything else. You can stop sharing any time.'), h('button', { class: 'go', onclick: make }, 'Make a link')); return; }
+    if (!s) { const n = below(store.entries(), e).length, what = !n ? 'only this piece' : e.section === 'travel' ? 'this trip and its moments' : `this room and the ${n} below it, and can fall through them`; say(h('p', {}, `Anyone with the link will see ${what}: title, date, words, photos and music. Not your tags, places or anything else. You can stop sharing any time.`), h('button', { class: 'go', onclick: make }, 'Make a link')); return; }
     const link = store.shareLink(s), box = h('input', { readonly: true, value: link, 'aria-label': 'Link', onfocus: (ev) => ev.target.select() });
     say(h('p', {}, `Shared as it was on ${new Date(s.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`), h('div', { class: 'inline' }, box, h('button', { class: 'go', onclick: async (ev) => { const b = ev.target; try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ url: link }); else { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } } catch (x) { if (x.name !== 'AbortError') box.select(); } } }, 'Copy')),
       h('button', { onclick: make }, 'Share the latest version'), h('button', { onclick: async () => { say(h('p', {}, 'Stopping…')); try { await store.unshare(now()); say(h('p', {}, 'The link no longer works.')); } catch (x) { fail(x); } } }, 'Stop sharing'));
@@ -261,18 +196,23 @@ function actions(e) {
   const fail = (x) => { const p = h('p', { class: 'bad' }); said(p, x); say(p); };
   const make = async () => { say(h('p', {}, 'Making the link…')); try { await store.share(now()); shareBox(); } catch (x) { fail(x); } };
   return h('div', { class: 'acts' }, h('div', {}, h('a', { class: 'go', href: `${P}/edit/${e.id}` }, 'Edit'), h('button', { onclick: shareBox }, 'Share'),
-    h('button', { onclick: async () => { const n = { ...now(), look: (now().look ?? 0) + 1 }; sky.morph(lookOf(n)); await store.save(n); } }, 'New look'),
-    h('button', { onclick: () => say(h('p', {}, 'Delete this for good? ', now().share && 'Its share link will stop working too.'), h('button', { class: 'bad', onclick: async () => { try { await store.remove(e.id); location.replace(`${P}/${e.section}`); } catch (x) { fail(x); } } }, 'Delete it'), h('button', { onclick: () => say() }, 'Keep it')) }, 'Delete')), note);
+    !['travel', 'chess', 'photos'].includes(e.section) && h('button', { onclick: async () => { const n = { ...now(), look: (now().look ?? 0) + 1 }; sky.morph(e.section === 'rabbit' ? tunnel(n, warren(store.entries()).rooms.get(n.id)?.depth) : lookOf(n)); await store.save(n); } }, 'New look'),
+    e.section === 'photos' && e.media.filter((f) => f.thumb).length > 1 && h('button', { onclick: async () => { say(h('p', {}, 'Splitting…')); try { location.replace(await split(now())); } catch (x) { fail(x); } } }, 'Split into single photos'),
+    h('button', { onclick: () => say(h('p', {}, 'Delete this for good? ', below(store.entries(), e).length > 0 && (e.section === 'travel' ? 'Its moments stay, as trips of their own. ' : 'The rooms below move up one. '), now().share && 'Its share link will stop working too.'), h('button', { class: 'bad', onclick: async () => { try { const up = e.section === 'rabbit' ? store.entry(e.up)?.id : tripOf(store.entries(), e)?.id; if (e.section === 'rabbit') for (const k of store.entries().filter((x) => x.up === e.id)) await store.save({ ...k, up }, { quiet: true }); await store.remove(e.id); location.replace(up ? `${P}/e/${up}` : `${P}/${e.section}`); } catch (x) { fail(x); } } }, 'Delete it'), h('button', { onclick: () => say() }, 'Keep it')) }, 'Delete')), note);
 }
 
-function sharedPage(id, code) {
+let sent = null;      // the last opened link, so clicking through a shared rabbit hole doesn't download it again
+async function sharedPage(id, code, spot) {
+  if (sent?.id === id && sent.code === code && sent.hole) return spot === 'web' ? webPage(sent.hole, sent.hole.top) : roomPage(sent.hole, spot || sent.hole.top);
   return { group: 'shared', level: 1, scene: lookOf({ id: id || '' }), title: 'lucashole', async show() {
     ui.setGalaxies(null); ui.trail(); ui.foot(h('h1', {}, h('a', { href: '#/' }, 'lucashole'))); fill('page', h('div', { class: 'sky' }), h('p', { class: 'none' }, 'Opening…'));
     try {
       const e = await store.openShared(id || '', code || ''); if (!location.hash.includes(id)) return;
-      const urls = new Map(e.media.map((f) => [f, store.blobUrl(f)]));
-      sky.morph(lookOf(e)); if (e.title) document.title = `${e.title} · lucashole`;
-      fill('page read', h('div', { class: 'sky' }), article({ ...e, tags: [], body: e.body.replace(/\[\[([^[\]\n]+)\]\]/g, '$1') }, { shared: true, url: (f) => urls.get(f) })); fading(0.5, 0.16);
+      const urls = new Map([e, ...(e.parts || [])].flatMap((p) => p.media).map((f) => [f, store.blobUrl(f)])), clean = (p) => ({ ...p, tags: [], body: p.body.replace(/\[\[([^[\]\n]+)\]\]/g, '$1') }), url = (f) => urls.get(f);
+      if (e.section === 'rabbit') { sent = { id, code, hole: sharedHole({ ...e, parts: e.parts || [] }, id, code, urls) }; return go(); }
+      sky.morph(e.section === 'travel' ? world() : lookOf(e)); if (e.title) document.title = `${e.title} · lucashole`;
+      let board = null; if (e.pgn) { const m = await import('./chess.js'); sky.morph(m.chessScene); board = m.boardView({ pgn: e.pgn, body: e.body, editable: false }); }
+      fill('page read', h('div', { class: 'sky' }), board ? [h('article', {}, e.title && h('h2', {}, e.title)), board] : article(clean(e), { shared: true, url }), (e.parts || []).map((p) => h('div', { class: 'moment' }, h('p', { class: 'small' }, day(p.date, true)), article(clean(p), { shared: true, url, small: true })))); fading(0.5, 0.16);
     } catch (x) { const p = h('p', { class: 'none' }); said(p, x); fill('page', h('div', { class: 'sky' }), p); }
   }, leave: unfade };
 }
@@ -290,12 +230,12 @@ function editPage(id) {
   const note = h('p', { class: 'bad', role: 'alert', hidden: true });
 
   const title = h('input', { class: 'title', value: e.title, 'aria-label': 'Title', autocomplete: 'off', enterkeyhint: 'next' });
-  const body = h('textarea', { value: e.body, rows: '6', 'aria-label': 'Writing', autofocus: !['travel', 'palabras', 'photos'].includes(e.section) });
+  const body = h('textarea', { value: e.body, rows: '6', 'aria-label': 'Writing', autofocus: !['travel', 'palabras', 'photos', 'rabbit'].includes(e.section) });
   const grow = () => { const y = room.scrollTop; body.style.height = 'auto'; body.style.height = body.scrollHeight + 4 + 'px'; room.scrollTop = y; };
   const hints = h('div', { class: 'hints', hidden: true });
   const wiki = () => {       // [[ offers things you already wrote
     const m = /\[\[([^[\]\n]{0,60})$/.exec(body.value.slice(0, body.selectionStart)); hints.hidden = !m; if (!m) return;
-    const names = store.entries().filter((x) => x.id !== e.id).map(nameOf).filter((n) => !/[[\]]/.test(n) && fold(n).includes(fold(m[1]))).slice(0, 5);
+    const names = store.entries().filter((x) => x.id !== e.id && (x.title.trim() || !isPhoto(x))).sort(newest).map(nameOf).filter((n) => !/[[\]]/.test(n) && fold(n).includes(fold(m[1]))).slice(0, 5);
     hints.replaceChildren(...(names.length ? names.map((n) => h('button', { type: 'button', onpointerdown: (ev) => ev.preventDefault(), onclick: () => { const at = body.selectionStart - m[1].length; body.setRangeText(n + ']]', at, body.selectionStart, 'end'); hints.hidden = true; e.body = body.value; touch(); body.focus(); } }, n)) : [h('span', {}, 'Close it with ]] to link something you have not written yet.')]));
   };
   title.addEventListener('input', () => { e.title = title.value; touch(); beat(); });
@@ -310,55 +250,68 @@ function editPage(id) {
   const date = h('input', { type: 'date', id: 'date', value: e.date, onchange: () => { if (date.value) { e.date = date.value; touch(); } } });
   const where = placePicker(e, touch), files = h('div', { class: 'files' }), busy = h('span', { role: 'status' });
   const paintFiles = () => files.replaceChildren(...e.media.map((f) => h('div', {}, f.thumb ? thumb(f) : h('span', { class: 'name' }, f.name || f.type), h('button', { type: 'button', 'aria-label': `Remove ${f.name || 'file'}`, onclick: () => { e.media = e.media.filter((x) => x !== f); paintFiles(); touch(); } }, 'Remove'))));
+  // Pictures become photos of their own, connected to this. Music and video stay inside it.
+  const joined = h('div', { class: 'joined' });
+  const paintLinks = () => {
+    const list = (e.links || []).map((x) => store.entry(x)).filter(Boolean), cut = (o) => h('button', { type: 'button', 'aria-label': `Disconnect ${nameOf(o)}`, onclick: () => { e.links = e.links.filter((x) => x !== o.id); paintLinks(); touch(); } }, 'Remove');
+    joined.replaceChildren(...[list.some(isPhoto) && h('div', { class: 'files' }, list.filter(isPhoto).map((o) => h('div', {}, thumb(o.media.find((f) => f.thumb)), cut(o)))), ...list.filter((o) => !isPhoto(o)).map((o) => h('p', {}, h('b', {}, nameOf(o)), h('small', {}, sectionOf(o.section).name), cut(o)))].filter(Boolean));
+  };
+  const choose = (start) => pick({ title: start ? 'Photos for this' : 'Connect to this', start, chosen: new Set(e.links || []), except: id, toggle: (x, on) => { e.links = on ? [...new Set([...(e.links || []), x])] : (e.links || []).filter((y) => y !== x); paintLinks(); touch(); } });
+  const albumBox = h('input', { type: 'text', id: 'in-albums', list: 'my-albums', autocomplete: 'off', value: (e.albums || []).join(', '), placeholder: 'Peru 2026', onchange: () => { e.albums = [...new Set(albumBox.value.split(',').map(cleanAlbum).filter(Boolean))]; touch(); } });
   let adding = Promise.resolve();
-  const add = (list) => { adding = adding.then(async () => { note.hidden = true; let n = 0; for (const f of list) { busy.textContent = `Adding ${++n} of ${list.length}…`; try { e.media = [...e.media, await store.addFile(f)]; paintFiles(); touch(); } catch (x) { said(note, x); } } busy.textContent = ''; }); return adding; };
-  const pick = h('input', { type: 'file', multiple: true, accept: 'image/*,audio/*,video/*', id: 'pick', class: 'hide', onchange: () => { add([...pick.files]); pick.value = ''; } });
+  const add = (list) => { adding = adding.then(async () => { note.hidden = true; let n = 0; for (const f of list) { busy.textContent = `Adding ${++n} of ${list.length}…`; if (/^image/.test(f.type) && e.section !== 'photos') { const { ids, missed } = await addPhotos([f]); if (ids.length) { e.links = [...(e.links || []), ...ids]; paintLinks(); touch(); } if (missed.length) said(note, { code: 1, message: missed[0] }); continue; } try { e.media = [...e.media, await store.addFile(f)]; paintFiles(); touch(); } catch (x) { said(note, x); } } busy.textContent = ''; }); return adding; };
+  const pickFile = h('input', { type: 'file', multiple: true, accept: 'audio/*,video/*', id: 'pick', class: 'hide', onchange: () => { add([...pickFile.files]); pickFile.value = ''; } });
   const paste = (ev) => { const f = [...ev.clipboardData.files]; if (f.length) { ev.preventDefault(); add(f); } };
   const drop = (ev) => { if (!ev.dataTransfer?.types.includes('Files')) return; ev.preventDefault(); if (ev.type === 'drop') add([...ev.dataTransfer.files]); };
 
-  const kinds = h('fieldset', { class: 'kinds' }, h('legend', { class: 'hide' }, 'Where it goes'), SECTIONS.map((s) => h('label', { style: `--c:${s.color}` }, h('input', { type: 'radio', name: 'kind', value: s.id, checked: s.id === e.section, onchange: () => { e.section = s.id; words2(); touch(); } }), h('span', {}, s.name))));
-  const words2 = () => { const s = sectionOf(e.section); title.placeholder = s.title; body.placeholder = s.body; where.hidden = e.section !== 'travel' && !e.place; title.lang = e.section === 'palabras' ? 'es' : ''; };
+  const kinds = h('fieldset', { class: 'kinds' }, h('legend', { class: 'hide' }, 'Where it goes'), SECTIONS.filter((s) => !['photos', 'chess'].includes(s.id) || s.id === e.section).map((s) => h('label', { style: `--c:${s.color}` }, h('input', { type: 'radio', name: 'kind', value: s.id, checked: s.id === e.section, onchange: () => { e.section = s.id; words2(); touch(); } }), h('span', {}, s.name))));
+  const words2 = () => { const s = sectionOf(e.section); title.placeholder = s.title; body.placeholder = s.body; where.hidden = !['travel', 'photos'].includes(e.section) && !e.place; part.replaceChildren(...belongs()); if (e.trip && e.section === 'travel') { title.placeholder = 'What was it?'; body.placeholder = 'What happened?'; } if (e.up && e.section === 'rabbit') title.placeholder = 'What is down here?'; title.lang = e.section === 'palabras' ? 'es' : ''; };
+  // Which trip a moment is from, or which room this one is under.
+  const part = h('div', { class: 'part' });
+  const belongs = () => {
+    const list = store.entries(), sel = (label, first, options, key) => [h('label', { for: 'part-of' }, label), h('select', { id: 'part-of', onchange: (ev) => { if (ev.target.value) e[key] = ev.target.value; else delete e[key]; words2(); touch(); } }, h('option', { value: '' }, first), options.map((o) => h('option', { value: o.id, selected: o.id === e[key] }, '\u00a0'.repeat((o.in || 0) * 3) + nameOf(o.e || o))))];
+    if (e.section === 'travel' && !momentsOf(list, id).length) { const t = tripsOf(list).filter((x) => x.id !== id).sort(newest); return t.length ? sel('Part of', 'A trip of its own', t, 'trip') : []; }
+    if (e.section === 'rabbit') { const under = new Set([id, ...(kept ? below(list, kept).map((x) => x.id) : [])]), t = warren(list).roots.flatMap((r) => r.order).filter((r) => !under.has(r.e.id)).map((r) => ({ id: r.e.id, e: r.e, in: r.depth })); return t.length ? sel('Down from', 'Nothing, this opens a new hole', t, 'up') : []; }
+    return [];
+  };
   const finish = async () => {
     takeTags(); await adding; e.title = e.title.trim(); e.body = e.body.replace(/\s+$/, '');
+    if (e.section !== 'travel') delete e.trip; if (e.section !== 'rabbit') delete e.up;
     if (!written(e) && !e.place) { said(note, { code: 1, message: 'There is nothing here to save yet.' }); return; }
     done = true; clearTimeout(timer);
-    try { await store.save({ ...e, share: store.entry(id)?.share }); location.replace(`${P}/e/${id}`); } catch (x) { done = false; said(note, x.name === 'QuotaExceededError' ? { code: 1, message: 'This device is out of storage for the site.' } : x); }
+    try {
+      const was = store.entry(id), moved = was ? renamed(store.entries(), id, nameOf(was), nameOf(e)) : []; for (const o of moved) await store.save(o, { quiet: true });
+      await store.save({ ...e, share: was?.share }); location.replace(e.section === 'rabbit' ? `${P}/hole/${id}` : `${P}/e/${!was && e.trip ? e.trip : id}`); } catch (x) { done = false; said(note, x.name === 'QuotaExceededError' ? { code: 1, message: 'This device is out of storage for the site.' } : x); }
   };
   const keys = (ev) => { if ((ev.ctrlKey || ev.metaKey) && (ev.key === 's' || ev.key === 'Enter')) { ev.preventDefault(); finish(); } };
   const s = sectionOf(e.section);
-  return { group: 'sec:' + s.id, level: 2, still: true, scene: lookOf(e), dim: 0.3, title: kept ? 'Edit' : 'Write',
+  return { group: 'sec:' + s.id, level: 2, still: true, scene: e.section === 'travel' ? world() : e.section === 'rabbit' ? tunnel(e) : e.section === 'photos' ? sectionScene('photos') : lookOf(e), dim: 0.3, title: kept ? 'Edit' : 'Write',
     show() {
       ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase(), `${P}/${s.id}`], [kept ? 'edit' : 'new']);
       const sure = h('span');
       ui.foot(h('div', { class: 'bar' }, h('button', { onclick: () => sure.replaceChildren(h('button', { class: 'bad', onclick: async () => { done = true; clearTimeout(timer); await store.dropDraft(id); location.replace(kept ? `${P}/e/${id}` : `${P}/${s.id}`); } }, kept ? 'Yes, undo my changes' : 'Yes, throw it away')) }, 'Discard'), sure, h('button', { class: 'write', onclick: finish }, 'Save')));
-      fill('page edit', kinds, title, body, hints, h('div', { class: 'files-row' }, h('label', { class: 'go', for: 'pick', tabindex: '-1' }, 'Add photos, music or video'), pick, busy), files, note, where,
-        h('div', { class: 'meta' }, h('label', { for: 'tags' }, 'Tags'), h('div', {}, tagRow, tagBox), h('label', { for: 'date' }, 'Date'), date), h('datalist', { id: 'known' }, tagCounts(store.entries()).slice(0, 100).map(([t]) => h('option', { value: t }))),
-        h('p', { class: 'small' }, 'Drafts keep themselves on this device. Use #tags and [[links]] right in your writing, **bold**, *italic*, and # for a heading.'));
-      words2(); paintTags(); paintFiles(); grow();
+      fill('page edit', kinds, part, title, body, hints, e.section !== 'photos' && h('div', { class: 'files-row' }, h('button', { type: 'button', class: 'go', onclick: () => choose('photos') }, 'Photos'), h('button', { type: 'button', onclick: () => choose('') }, 'Connect'), h('label', { for: 'pick', tabindex: '-1', class: 'plain2' }, 'Music or video'), pickFile, busy), files, joined, note, where,
+        h('div', { class: 'meta' }, h('label', { for: 'tags' }, 'Tags'), h('div', {}, tagRow, tagBox), e.section === 'photos' && [h('label', { for: 'in-albums' }, 'Albums'), albumBox, h('datalist', { id: 'my-albums' }, albumsOf(store.entries()).map((a) => h('option', { value: a.name })))], h('label', { for: 'date' }, 'Date'), date), h('datalist', { id: 'known' }, tagCounts(store.entries()).slice(0, 100).map(([t]) => h('option', { value: t }))),
+        h('p', { class: 'small' }, 'Drafts keep themselves on this device. To link something in the middle of a sentence, type [[ and pick it.'));
+      words2(); paintTags(); paintFiles(); paintLinks(); grow(); if (e.section === 'travel') lightUp();
       document.addEventListener('visibilitychange', onHide); document.addEventListener('paste', paste); document.addEventListener('dragover', drop); document.addEventListener('drop', drop); document.addEventListener('keydown', keys);
       if (e.section === 'photos' && !written(e)) title.placeholder = 'Title, if it has one';
     },
-    leave() { takeTags(); keep(); sky.pulse(0); document.removeEventListener('visibilitychange', onHide); document.removeEventListener('paste', paste); document.removeEventListener('dragover', drop); document.removeEventListener('drop', drop); document.removeEventListener('keydown', keys); if (!done && !written(e) && !kept && !e.place) store.dropDraft(id); } };
+    leave() { takeTags(); keep(); sky.pulse(0); document.removeEventListener('visibilitychange', onHide); document.removeEventListener('paste', paste); document.removeEventListener('dragover', drop); document.removeEventListener('drop', drop); document.removeEventListener('keydown', keys); if (!done && !written(e) && !kept && !e.place && !location.hash.includes('/globe/pin/')) store.dropDraft(id); } };
 }
 function placePicker(e, touch) {
   const name = h('input', { id: 'place', autocomplete: 'off', autocapitalize: 'words', spellcheck: false, role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'places', 'aria-autocomplete': 'list', value: e.place?.name || '', placeholder: 'City or spot' });
   const dream = h('input', { type: 'checkbox', checked: !!e.place?.dream }), list = h('ul', { id: 'places', role: 'listbox', 'aria-label': 'Places', hidden: true }), under = h('p', { class: 'small', role: 'status' });
-  const map = h('canvas', { width: '720', height: '320', role: 'img', 'aria-label': 'World map. Press to place the pin.' });
-  const paint = async () => {
-    const { land, W, H } = await import('./land.js'), g = map.getContext('2d'), L = land(); g.clearRect(0, 0, 720, 320);
-    g.fillStyle = '#35c99a'; for (let r = 15; r < H - 2; r++) for (let c = 0; c < W; c++) if (L[r * W + c]) g.fillRect(c * 4 + 1, (H - 3 - r) * 4.4 - 4, 2.4, 2.4);
-    if (Number.isFinite(e.place?.lat)) { const x = (e.place.lon + 180) * 2, y = (H - 3 - (e.place.lat + 90) / 2) * 4.4; g.strokeStyle = g.fillStyle = e.place.dream ? '#b88cff' : '#ff4fa3'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.beginPath(); g.arc(x, y, 13, 0, 7); g.stroke(); }
-  };
   // A pin that came from the list goes away when the name changes. One placed on the map stays.
-  let found = [], at = -1, book = null, trouble = false, placed = Number.isFinite(e.place?.lat) && !e.place.in;
+  let found = [], at = -1, book = null, trouble = false, placed = Number.isFinite(e.place?.lat) && (!e.place.in || !!e.place.exact);
   const set = (p) => {
-    const { lat, lon, in: where } = { ...e.place, ...p }; const next = { name: name.value.trim() };
-    if (Number.isFinite(lat)) Object.assign(next, { lat, lon }); if (where) next.in = where; if (dream.checked) next.dream = true;
-    e.place = next.name || Number.isFinite(lat) ? next : undefined; touch(); paint(); tell();
+    const { lat, lon, in: where, exact } = { ...e.place, ...p }; const next = { name: name.value.trim() };
+    if (Number.isFinite(lat)) Object.assign(next, { lat, lon }); if (where) next.in = where; if (exact) next.exact = true; if (dream.checked) next.dream = true;
+    e.place = next.name || Number.isFinite(lat) ? next : undefined; touch(); tell();
   };
-  const tell = () => { under.textContent = e.place?.in ? `Pinned in ${e.place.in}.` : Number.isFinite(e.place?.lat) ? 'Pinned.' : trouble ? 'The city list did not load. Press the map to place the pin.' : 'Pick from the list as you type, or press the map for anywhere else.'; };
+  const tell = () => { under.textContent = e.place?.in ? `Pinned in ${e.place.in}.` : Number.isFinite(e.place?.lat) ? 'Pinned.' : trouble ? 'The city list did not load. You can pick the spot on the globe.' : 'Pick from the list as you type, or find the exact spot on the globe.'; };
   const shut = () => { list.hidden = true; at = -1; name.setAttribute('aria-expanded', 'false'); name.removeAttribute('aria-activedescendant'); };
-  const choose = (c) => { name.value = c.name; placed = false; shut(); set({ lat: c.lat, lon: c.lon, in: c.in }); if (!c.in) placed = true; };
+  const choose = (c) => { name.value = c.name; placed = false; shut(); set({ lat: c.lat, lon: c.lon, in: c.in, exact: undefined }); if (!c.in) placed = true; };
   const mark = (n) => { at = n; [...list.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === at))); name.setAttribute('aria-activedescendant', 'place-' + at); list.children[at].scrollIntoView({ block: 'nearest' }); };
   const offer = () => {
     found = [...cities.spots(name.value), ...(book?.find(name.value) || [])].slice(0, 8); at = -1;
@@ -367,7 +320,7 @@ function placePicker(e, touch) {
   };
   const ready2 = () => { if (!book) cities.load().then((b) => { book = b; trouble = false; if (document.activeElement === name && name.value.trim() && !Number.isFinite(e.place?.lat)) offer(); tell(); }, () => { trouble = true; tell(); }); };
   name.addEventListener('focus', ready2);
-  name.addEventListener('input', () => { if (!name.value.trim()) placed = false; set(placed ? {} : { lat: undefined, lon: undefined, in: undefined }); offer(); });
+  name.addEventListener('input', () => { if (!name.value.trim()) placed = false; set(placed ? {} : { lat: undefined, lon: undefined, in: undefined, exact: undefined }); offer(); });
   name.addEventListener('keydown', (ev) => {
     if (list.hidden) return;
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); mark((at + (ev.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + found.length) % found.length); }
@@ -379,9 +332,8 @@ function placePicker(e, touch) {
     if (c) choose(c); else setTimeout(shut, 150);
   });
   dream.addEventListener('change', () => set({}));
-  map.addEventListener('click', (ev) => { const b = map.getBoundingClientRect(), x = (ev.clientX - b.left) / b.width * 720, y = (ev.clientY - b.top) / b.height * 320; placed = true; set({ lon: Math.round(x / 2 - 180), lat: Math.max(-85, Math.min(85, Math.round((87 - y / 4.4) * 2 - 90))), in: undefined }); });
-  paint(); tell(); if (e.section === 'travel') ready2();
-  return h('div', { class: 'where' }, h('label', { for: 'place' }, 'Place'), h('div', { class: 'combo' }, name, list), under, h('label', { class: 'check' }, dream, "I haven't been yet, I dream of it"), map);
+  tell(); if (e.section === 'travel') ready2();
+  return h('div', { class: 'where' }, h('label', { for: 'place' }, 'Place'), h('div', { class: 'combo' }, name, list), under, h('label', { class: 'check' }, dream, "I haven't been yet, I dream of it"), h('a', { class: 'plain2', href: `${P}/globe/pin/${e.id}`, onclick: (ev) => { ev.preventDefault(); location.replace(ev.currentTarget.href); } }, 'Find it on the globe'));
 }
 
 /* ---------- constellation: everything as stars, tied together by tags and links ---------- */
@@ -401,7 +353,7 @@ function constellation(c, list) {
   const add = (k, o) => { if (!by.has(k)) { const a = rand() * 6.28, r = 60 + rand() * 260, n = { x: Math.cos(a) * r, y: Math.sin(a) * r, vx: 0, vy: 0, n: 0, ...o }; by.set(k, n); nodes.push(n); } return by.get(k); };
   const tie = (a, b, l) => { ties.push([a, b, l]); a.n++; b.n++; };
   for (const e of list) { const m = mark(e); add(e.id, { e, name: nameOf(e), path: new Path2D(m.path), color: sectionOf(e.section).color }); }
-  for (const e of list) { for (const t of tagsOf(e)) tie(by.get(e.id), add('#' + t, { tag: t, name: '#' + t }), 70); for (const l of linksOf(e)) { const o = findByName(list, l); if (o && o !== e) tie(by.get(e.id), by.get(o.id), 90); } }
+  for (const e of list) { for (const t of tagsOf(e)) tie(by.get(e.id), add('#' + t, { tag: t, name: '#' + t }), 70); for (const l of linksOf(e)) { const o = findByName(list, l); if (o && o !== e) tie(by.get(e.id), by.get(o.id), 90); } for (const id of new Set([...(e.links || []), e.trip, e.up])) if (by.get(id)?.e && id !== e.id) tie(by.get(e.id), by.get(id), 80); }
   let heat = 1, frame, zoom = 1, ox = 0, oy = 0, hot = null, w, H, moved = 0; const ptr = new Map();
   const step = () => {
     for (let i = 0; i < nodes.length; i++) { const a = nodes[i]; a.vx -= a.x * 0.0028 * heat; a.vy -= a.y * 0.0036 * heat; for (let j = i + 1; j < nodes.length; j++) { const b = nodes[j], dx = a.x - b.x || 0.1, dy = a.y - b.y || 0.1, d = dx * dx + dy * dy + 60, f = Math.min(6, 1500 / d) * heat / Math.sqrt(d); a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f; } }

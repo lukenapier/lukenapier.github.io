@@ -1,6 +1,7 @@
 // The private part. Entries are markdown files in a private GitHub repo that only the owner's key can open.
 // On the device, the key and every cached file are encrypted with the owner's passphrase.
-import { toFile, fromFile, newId, nameOf, isId } from './text.js';
+import { toFile, fromFile, newId, nameOf, isId, isPhoto, connected, below } from './text.js';
+import { takenAt } from './exif.js';
 
 const API = 'https://api.github.com';
 const ROUNDS = 600000;
@@ -169,13 +170,15 @@ async function putFile(path, bytes, sha, message) {
 }
 
 let media = new Map();       // media path -> sha on GitHub
-let running = null, again = false;
+let running = null, again = false, later = 0, tries = 0;
 export function sync() {
   if (!key) return Promise.resolve();
+  clearTimeout(later);
   if (running) { again = true; return running; }
   return running = (async () => {
-    try { do { again = false; await once(); } while (again && key); if (key) say('saved'); }
-    catch (e) { if (key) say(e.code === 'offline' ? 'offline' : 'trouble', e.code === 'offline' ? 'Offline. Everything you write is kept on this device until you are back.' : e.message); if (!e.code) console.error(e); }
+    try { do { again = false; await once(); } while (again && key); tries = 0; if (key) say('saved'); }
+    catch (e) { if (key) say(e.code === 'offline' ? 'offline' : 'trouble', e.code === 'offline' ? 'Offline. Everything you write is kept on this device until you are back.' : e.message); if (!e.code) console.error(e);
+      if (key && (e.code === 'refused' || e.code === 'github')) later = setTimeout(sync, Math.min(900, 60 * 2 ** tries++) * 1000); }     // GitHub asks for a pause after a lot of photos
     finally { running = null; }
   })();
 }
@@ -199,12 +202,53 @@ async function once() {
   await Promise.all(Array.from({ length: 6 }, async () => { while (jobs.length && key) await jobs.pop()(); }));
   for (const [id, rec] of recs) if (!seen.has(id) && !rec.dirty && Date.now() - (rec.at || 0) > 60000) { recs.delete(id); await del('files', 'e:' + id); }
   tell();
+  await pushTogether();
   for (const [id, rec] of [...recs]) if (rec.dirty && key) await push(id, rec);
+}
+// Many new or changed entries go up as one commit, which is far fewer requests than one per file.
+const sent = new Map();      // media path -> sha, uploaded but maybe not in a commit yet
+const gitSha = async (bytes) => { const head = enc.encode(`blob ${bytes.length}\0`), all = new Uint8Array(head.length + bytes.length); all.set(head); all.set(bytes, head.length); return [...new Uint8Array(await crypto.subtle.digest('SHA-1', all))].map((n) => n.toString(16).padStart(2, '0')).join(''); };
+const ask = async (path, opts) => { const r = await api(repo(path), opts); if (!r.ok) throw await problem(r); return r.json(); };
+async function pushTogether() {
+  const skip = new Set(); let lost = 0;
+  for (;;) {
+    const list = [...recs].filter(([id, r]) => r.dirty && !r.gone && !skip.has(id)).slice(0, 20);
+    if (list.length < 2 || !key) return;
+    const r = await api(repo(`/git/ref/heads/${encodeURIComponent(branch)}`));
+    if (r.status === 404 || r.status === 409) return;                     // an empty repo: the first file has to go up on its own
+    if (!r.ok) throw await problem(r);
+    const head = (await r.json()).object.sha, base = (await ask('/git/commits/' + head)).tree.sha;
+    const there = new Map((await ask(`/git/trees/${base}?recursive=1`)).tree.map((f) => [f.path, f.sha]));
+    const files = [], ready = [], jobs = [];
+    for (const [id, rec] of list) {
+      const path = `entries/${id}.md`, e = rec.entry;
+      if (there.get(path) !== rec.sha) { skip.add(id); continue; }         // changed elsewhere too: the careful way sorts that out
+      for (const f of e.media) for (const p of [f.thumb, f.file]) if (p && !there.has(p)) jobs.push(p);
+      const text = toFile(e); files.push({ path, mode: '100644', type: 'blob', content: text }); ready.push([id, rec, e, await gitSha(enc.encode(text))]);
+    }
+    if (ready.length < 2) return;
+    const total = jobs.length; let n = 0;
+    await Promise.all([0, 1, 2].map(async () => { for (let p; key && (p = jobs.shift());) {
+      say('busy', `Uploading ${Math.ceil(++n / 2)} of ${Math.ceil(total / 2)}`);
+      if (!sent.has(p)) { const local = await get('files', 'm:' + p); if (!local) continue; sent.set(p, (await ask('/git/blobs', { method: 'POST', body: { content: b64(await unseal(key, local)), encoding: 'base64' } })).sha); }
+      files.push({ path: p, mode: '100644', type: 'blob', sha: sent.get(p) });
+    } }));
+    if (!key) return;
+    const tree = await ask('/git/trees', { method: 'POST', body: { base_tree: base, tree: files } });
+    const commit = await ask('/git/commits', { method: 'POST', body: { message: `Save ${ready.length} entries`, tree: tree.sha, parents: [head] } });
+    const moved = await api(repo(`/git/refs/heads/${encodeURIComponent(branch)}`), { method: 'PATCH', body: { sha: commit.sha, force: false } });
+    if (moved.status === 422 || moved.status === 409) { if (++lost > 3) return; continue; }    // another device saved in between: look again
+    if (!moved.ok) throw await problem(moved);
+    for (const f of files) if (f.sha) { media.set(f.path, f.sha); sent.delete(f.path); }
+    for (const [id, rec, e, sha] of ready) { Object.assign(rec, { sha, at: Date.now(), dirty: rec.entry !== e || !!rec.gone }); if (recs.get(id) === rec) await keepRec(id); }
+    tell();
+  }
 }
 async function push(id, rec) {
   const path = `entries/${id}.md`;
   if (rec.gone) {
-    for (const f of rec.entry.media) for (const p of [f.file, f.thumb]) if (p) await removeFile(p, media.get(p));
+    const used = new Set(entries().flatMap((e) => e.media.flatMap((f) => [f.file, f.thumb])));     // another entry may show the same file
+    for (const f of rec.entry.media) for (const p of [f.file, f.thumb]) if (p && !used.has(p)) await removeFile(p, media.get(p));
     if (rec.sha) await removeFile(path, rec.sha);
     recs.delete(id); await del('files', 'e:' + id); tell(); return;
   }
@@ -250,11 +294,19 @@ async function removeFile(path, sha) {
 
 /* ---------- writing ---------- */
 
-export async function save(e) {
+// quiet: keep it here now, and upload with the next sync.
+export async function save(e, { quiet = false } = {}) {
   const rec = recs.get(e.id) || {};                           // same object: an upload may be holding on to it
   Object.assign(rec, { entry: { ...e, updated: new Date().toISOString() }, dirty: true, gone: false });
   recs.set(e.id, rec);
-  await keepRec(e.id); await dropDraft(e.id, true); tell(); sync();
+  await keepRec(e.id); await dropDraft(e.id, true); if (!quiet) { tell(); sync(); }
+}
+// Join two entries, or separate them. It counts from both sides, so it is only written down once.
+export async function connect(a, b, on = true) {
+  const A = entry(a), B = entry(b); if (!A || !B || a === b) return;
+  const has = (x, id) => (x.links || []).includes(id), without = (x, id) => ({ ...x, links: x.links.filter((i) => i !== id) });
+  if (on) { if (!has(A, b) && !has(B, a)) await save({ ...A, links: [...(A.links || []), b] }); return; }
+  if (has(A, b)) await save(without(A, b)); if (has(B, a)) await save(without(B, a));
 }
 export async function remove(id) {
   const r = recs.get(id); if (!r) return;
@@ -274,9 +326,10 @@ async function shrink(bmp, side, square) {
   c.width = Math.round(square ? side : bmp.width * k); c.height = Math.round(square ? side : bmp.height * k);
   const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
   g.drawImage(bmp, (c.width - bmp.width * k) / 2, (c.height - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
-  return { blob: await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.86)), w: c.width, h: c.height };
+  const out = { blob: await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.86)), w: c.width, h: c.height };
+  c.width = c.height = 0; return out;                         // phones run out of canvas memory long before photos
 }
-// Redrawing a photo also drops the hidden location phones put inside it.
+// The date it was taken is read first. Redrawing a photo then drops everything else, including the hidden location.
 export async function addFile(file) {
   const kind = file.type.split('/')[0];
   if (!['image', 'audio', 'video'].includes(kind)) throw new Trouble(`${file.name} is not a photo, song or video.`, 'type');
@@ -285,6 +338,7 @@ export async function addFile(file) {
   let body = file;
   if (kind === 'image') {
     let bmp; try { bmp = await createImageBitmap(file); } catch { throw new Trouble(`This browser can't open ${file.name}. Try saving it as a JPEG first.`, 'type'); }
+    const taken = takenAt(new Uint8Array(await file.slice(0, 1 << 19).arrayBuffer())); if (taken) out.taken = taken;
     out.w = bmp.width; out.h = bmp.height;
     if (file.type !== 'image/gif') { const big = await shrink(bmp, 2400); body = big.blob; Object.assign(out, { w: big.w, h: big.h, type: 'image/jpeg', file: base + '.jpg' }); }
     out.thumb = base + '-s.jpg';
@@ -312,11 +366,19 @@ export function mediaUrl(path, type) {
 /* ---------- sharing one piece ---------- */
 // A locked copy goes into an unlisted gist. The key only exists in the link, after the #, which browsers never send.
 
+// Connected photos go along, and so do a trip's moments and the rooms of a rabbit hole. Tags, places and other connections stay home.
+export const shownPhotos = (e) => connected(entries(), e).filter(isPhoto);
+async function piece(e, known) {
+  const media = [], take = async (f, name) => { media.push({ type: f.type, w: f.w, h: f.h, name, data: b64(await mediaBytes(f.file)) }); };
+  for (const f of e.media) await take(f, /^audio/.test(f.type) ? f.name : undefined);
+  if (e.section !== 'photos') for (const p of shownPhotos(e)) for (const f of p.media.filter((x) => x.thumb)) await take(f, p.title.trim() || undefined);
+  return { title: e.title, body: e.body, section: e.section, date: e.date, look: e.look ?? null, seed: e.id, up: known.has(e.up) ? e.up : undefined, links: known.size > 1 ? connected(entries(), e).map((o) => o.id).filter((id) => known.has(id)) : undefined, media };
+}
 export async function share(e) {
-  const files = [];
-  for (const f of e.media) files.push({ type: f.type, w: f.w, h: f.h, data: b64(await mediaBytes(f.file)) });
-  const bytes = enc.encode(JSON.stringify({ v: 1, title: e.title, body: e.body, section: e.section, date: e.date, look: e.look ?? null, seed: e.id, media: files }));
-  if (bytes.length > MAX_SHARE * 1.34) throw new Trouble(`This piece is too big to share by link. The limit is about ${MAX_SHARE / 1e6} MB of photos and music.`, 'big');
+  const rest = below(entries(), e), known = new Set([e.id, ...rest.map((x) => x.id)]), parts = [];
+  const top = await piece(e, known); for (const x of rest) parts.push(await piece(x, known));
+  const bytes = enc.encode(JSON.stringify({ v: 1, ...top, ...(parts.length ? { parts } : {}) }));
+  if (bytes.length > MAX_SHARE * 1.34) throw new Trouble(`This is too big to share by link. The limit is about ${MAX_SHARE / 1e6} MB of photos and music.`, 'big');
   const raw = e.share ? unb64(e.share.key) : crypto.getRandomValues(new Uint8Array(16));
   const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
   const body = { description: '', files: { 'piece.txt': { content: b64url(await seal(k, bytes)) } } };

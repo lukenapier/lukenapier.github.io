@@ -1,0 +1,227 @@
+// The world up close: every town as a light, coasts and borders as lines, and everything you pinned on top.
+// It is drawn inside the same sky as the particle globe, so zooming in is one unbroken fall. Nothing is asked of any map server.
+import { sky } from '../sky.js';
+import { h, ui } from '../universe.js';
+import * as store from './store.js';
+import * as cities from './cities.js';
+import { blank, nameOf, tripOf, tripsOf, momentsOf, connected, isPhoto, isId } from './text.js';
+import { world } from './looks.js';
+import { P, calm, fill, steps, thumb, day, said } from './ui.js';
+import { incoming } from './photos.js';
+
+export const MAP = '/personal/world.bin?v=52e7c5d4';
+const RAD = Math.PI / 180, R = 1.42, AWAY = 4.6, MAX = 1200;       // the same globe and camera as sky.js
+const dir = (lat, lon) => { const a = lat * RAD, b = lon * RAD, c = Math.cos(a); return [c * Math.sin(b), Math.sin(a), c * Math.cos(b)]; };
+
+/* ---------- drawing the lights and lines ---------- */
+
+// Unpacks what tools/pack-map.mjs made: three groups of lines as points on a ball, joined by two lists, full and coarse.
+export function unpack(u8) {
+  let at = 0; const num = () => { let n = 0, m = 1, b; do { b = u8[at++]; n += (b & 127) * m; m *= 128; } while (b > 127); return n; }, signed = () => { const n = num(); return n % 2 ? -(n + 1) / 2 : n / 2; };
+  const pos = [], groups = []; let v = 0;
+  for (let k = 0; k < 3; k++) {
+    const full = [], coarse = []; for (let lines = num(); lines > 0; lines--) {
+      let x = 0, y = 0, lx = 1e9, ly = 1e9; const n = num();
+      for (let i = 0; i < n; i++) { x += signed(); y += signed(); const lon = x * 0.002, lat = y * 0.002; pos.push(...dir(lat, lon)); full.push(v); if (i === n - 1 || Math.hypot(lon - lx, lat - ly) > 0.35) { coarse.push(v); lx = lon; ly = lat; } v++; }
+      full.push(0xffffffff); coarse.push(0xffffffff);
+    }
+    groups.push({ full, coarse });
+  }
+  return { pos: new Float32Array(pos), groups };
+}
+const TURN = `uniform mat3 uTurn; uniform vec4 uCam, uFit;   // zoom, lift, fly, aspect / fit, dots per pixel, brightness, time
+float set(vec3 d) { vec3 p = uTurn * d; float z = ${AWAY.toFixed(1)} - p.z * ${R} - uCam.z; if (z < .06) { gl_Position = vec4(2., 2., 2., 1.); return 0.; }
+  vec2 s = (p.xy * ${R} + vec2(0., uCam.y)) * 2.05 * uFit.x * uCam.x / z; gl_Position = vec4(s.x / uCam.w, s.y, 0., 1.); return smoothstep(.31, .46, p.z); }`;
+const LIGHT = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 d; layout(location=1) in float n; out vec3 v;
+${TURN}
+void main() { float on = set(d), big = n / 48., near = clamp(log2(uCam.x) / 9., 0., 1.);
+  float twinkle = .82 + .18 * sin(uFit.w * (1. + fract(d.x * 91.)) + d.y * 400.);
+  gl_PointSize = max(1., (1.1 + 2.6 * big * big + near * (1.6 + 5. * big)) * uFit.y);
+  v = mix(vec3(1., .5, .16), vec3(1., .88, .7), big) * on * twinkle * uFit.z * mix(.06 + .9 * pow(big, 1.8), .45 + .8 * big, near); }`;
+const DOT = `#version 300 es
+precision highp float;
+in vec3 v; out vec4 o; void main() { float d = length(gl_PointCoord - .5) * 2.; o = vec4(v * (smoothstep(1., .1, d)), 1.); }`;
+const LINE = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 d; uniform vec3 uHue; out vec3 v;
+${TURN}
+void main() { v = uHue * set(d) * uFit.z; }`;
+const FLAT = `#version 300 es
+precision highp float;
+in vec3 v; out vec4 o; void main() { o = vec4(v, 1.); }`;
+
+let lines = null, lights = null, asked = false;
+// Starts loading the map and adds it to every globe from now on.
+export function lightUp() {
+  if (asked || !sky.ok) return; asked = true;
+  const lost = (e) => { asked = false; console.warn('The map did not load:', e.message); };
+  fetch(MAP).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => { lines = unpack(new Uint8Array(b)); sky.wake(); }).catch(lost);
+  cities.lights().then((l) => { lights = l; sky.wake(); }).catch(lost);
+  sky.layer(paint);
+}
+function make(gl, vs, fs) {
+  const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(x)); gl.attachShader(p, x); }
+  gl.linkProgram(p); const u = {}; for (const n of ['uTurn', 'uCam', 'uFit', 'uHue']) u[n] = gl.getUniformLocation(p, n); return { p, u };
+}
+function paint(gl, c, kept) {          // kept is emptied when the graphics card forgets everything, so this is rebuilt then
+  const k = kept.lit ||= { dot: make(gl, LIGHT, DOT), line: make(gl, LINE, FLAT) };
+  const buffer = (type, data) => { const b = gl.createBuffer(); gl.bindBuffer(type, b); gl.bufferData(type, data, gl.STATIC_DRAW); return b; };
+  if (lights && !k.towns) { const n = lights.length / 3, d = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const [x, y, z] = dir(lights[i * 3], lights[i * 3 + 1]); d.set([x, y, z, lights[i * 3 + 2]], i * 4); } k.towns = gl.createVertexArray(); k.n = n; gl.bindVertexArray(k.towns); buffer(gl.ARRAY_BUFFER, d); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 16, 12); }
+  if (lines && !k.coast) { k.coast = gl.createVertexArray(); gl.bindVertexArray(k.coast); buffer(gl.ARRAY_BUFFER, lines.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const all = [], at = []; for (const g of lines.groups) for (const kind of ['coarse', 'full']) { at.push([all.length, g[kind].length]); for (const i of g[kind]) all.push(i); } k.at = at; buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(all)); }
+  const a = Math.cos(c.yaw), b = Math.sin(c.yaw), e = Math.cos(c.pitch), f = Math.sin(c.pitch), turn = [a, -b * f, -b * e, 0, e, -f, b, a * f, a * e];
+  const wear = (p, gain) => { gl.useProgram(p.p); gl.uniformMatrix3fv(p.u.uTurn, false, turn); gl.uniform4f(p.u.uCam, c.zoom, c.lift, c.cam, c.aspect); gl.uniform4f(p.u.uFit, c.fit, c.dpr, gain, c.time); };
+  if (k.coast) {
+    gl.bindVertexArray(k.coast); const full = c.zoom > 5 ? 1 : 0, near = Math.min(1, Math.log(Math.max(1, c.zoom)) / 2);
+    [[[0.05, 0.95, 0.72], 0.3 + 0.5 * near], [[0.35, 0.4, 1], 0.2 + 0.4 * near], [[0.3, 0.3, 0.8], c.zoom > 2.2 ? 0.35 * near : 0]].forEach(([hue, gain], i) => { const [from, n] = k.at[i * 2 + full]; if (!gain) return; wear(k.line, gain * c.gain); gl.uniform3fv(k.line.u.uHue, hue); gl.drawElements(gl.LINE_STRIP, n, gl.UNSIGNED_INT, from * 4); });
+  }
+  if (k.towns) { gl.bindVertexArray(k.towns); wear(k.dot, c.gain); gl.drawArrays(gl.POINTS, 0, k.n); }
+}
+
+/* ---------- where things are on the screen ---------- */
+
+const km = (a, b, c, d) => { const p = dir(a, b), q = dir(c, d); return 6371 * Math.acos(Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2])); };
+// The same sums as the shader, both ways.
+export function lens(cam, w, ht) {
+  const aspect = w / ht, K = 2.05 * Math.min(1, Math.max(0.62, aspect * 1.25)) * cam.zoom, yaw = -cam.lon * RAD, pitch = -cam.lat * RAD, a = Math.cos(yaw), b = Math.sin(yaw), e = Math.cos(pitch), f = Math.sin(pitch);
+  return {
+    put([x, y, z], up = 1) { const X = x * a + z * b, Z = z * a - x * b, Y = y * e + Z * f, D = Z * e - y * f, s = K * R * up / (AWAY - D * R * up); return [(X * s / aspect + 1) / 2 * w, (1 - Y * s) / 2 * ht, D]; },
+    spot(px, py) {
+      const rx = (px / w * 2 - 1) * aspect / K, ry = (1 - py / ht * 2) / K, q = rx * rx + ry * ry + 1, disc = AWAY * AWAY - q * (AWAY * AWAY - R * R); if (disc < 0) return null;
+      const t = (AWAY - Math.sqrt(disc)) / q, X = rx * t / R, Y = ry * t / R, D = (AWAY - t) / R, y = Y * e - D * f, Z = Y * f + D * e, x = X * a - Z * b, z = X * b + Z * a;
+      return { lat: Math.asin(Math.max(-1, Math.min(1, y))) / RAD, lon: Math.atan2(x, z) / RAD };
+    },
+  };
+}
+
+/* ---------- the globe you steer ---------- */
+
+// mode: '' to wander, 'at' to start on an entry, 'pin' to choose the spot for a draft.
+export function globePage(mode = '', id = '') {
+  const draft = mode === 'pin' && isId(id) ? store.draft(id) || store.entry(id) : null, start = mode === 'at' ? store.entry(id) : null; let stop = () => {};
+  if (mode === 'pin' && !draft) return { redirect: `${P}/globe` };
+  return { group: 'sec:travel', level: 2, still: true, scene: world(), dim: 1, title: 'The globe', show() {
+    ui.setGalaxies(null); ui.foot(); steps(['personal', P], ['travel', `${P}/travel`], ...(start ? [[nameOf(start).slice(0, 24), `${P}/e/${id}`]] : []), [draft ? 'pick a spot' : 'globe']);
+    if (!sky.ok) return fill('page', h('p', { class: 'none' }, 'This browser cannot draw the globe. You can still pick places by name when you write.'));
+    lightUp(); stop = explore({ draft, start });
+  }, leave() { stop(); } };
+}
+function explore({ draft, start }) {
+  const c = h('canvas', { class: 'over', tabindex: '0', role: 'application', 'aria-label': 'Globe. Drag to turn, pinch or scroll to zoom, press to choose a spot. Arrow keys and plus and minus work too.' }), g = c.getContext('2d'), card = h('section', { class: 'spot', hidden: true, 'aria-live': 'polite' });
+  const now = sky.camera(), cam = { lat: Math.max(-85, Math.min(85, -now.pitch / RAD)), lon: ((-now.yaw / RAD + 180) % 360 + 360) % 360 - 180, zoom: now.zoom };
+  let w = 0, ht = 0, fly = null, spin = [0, 0], book = null, order = null, unit = null, tags = [], tagAt = 0, mark = null, pins = [], groups = [], off, moved = 0, last = [], dirty = true;
+  const ptr = new Map(), touch = () => { dirty = true; sky.wake(); }, skyEl = document.getElementById('sky');
+
+  /* moving */
+  const wrap = (d) => d - Math.round(d / 360) * 360, steady = () => { cam.lon = wrap(cam.lon); cam.lat = Math.max(-86, Math.min(86, cam.lat)); cam.zoom = Math.max(0.8, Math.min(MAX, cam.zoom)); };
+  const perPx = () => 2 / ht * (AWAY - R) / (2.05 * Math.min(1, Math.max(0.62, w / ht * 1.25)) * cam.zoom) / R / RAD;
+  const go = (lat, lon, zoom = cam.zoom) => {
+    spin = [0, 0]; const far = km(cam.lat, cam.lon, lat, lon) / 6371; zoom = Math.max(0.8, Math.min(MAX, zoom));
+    if (calm.matches) { Object.assign(cam, { lat, lon, zoom }); steady(); return touch(); }
+    const mid = Math.min(cam.zoom, zoom, 1.5 / Math.max(far, 1e-6)), flat = Math.sqrt(cam.zoom * zoom);      // far away means up, over and down
+    fly = { t: 0, s: 1.1 + Math.min(1.6, far * 1.2 + Math.abs(Math.log(zoom / cam.zoom)) * 0.16), a: { ...cam }, d: [lat - cam.lat, wrap(lon - cam.lon)], z: Math.log(zoom / cam.zoom), dip: Math.max(0, Math.log(flat / mid)) }; touch();
+  };
+  const around = (k, x, y) => { fly = null; const a = lens(cam, w, ht).spot(x, y); cam.zoom *= k; steady(); const b = lens(cam, w, ht).spot(x, y); if (a && b) { cam.lat += a.lat - b.lat; cam.lon += wrap(a.lon - b.lon); } steady(); touch(); };
+  const shove = (dx, dy) => { const p = perPx(); cam.lat += dy * p; cam.lon -= dx * p / Math.max(0.25, Math.cos(cam.lat * RAD)); steady(); };
+  let clock = performance.now();
+  sky.steer((dt) => {
+    const was = clock; clock = performance.now(); if (dt) dt = Math.min(0.25, (clock - was) / 1000);       // real time, so a slow phone still arrives when it should
+    if (fly) { fly.t = Math.min(1, fly.t + dt / fly.s); const x = fly.t, e = x * x * x * (x * (x * 6 - 15) + 10); cam.lat = fly.a.lat + fly.d[0] * e; cam.lon = fly.a.lon + fly.d[1] * e; cam.zoom = Math.exp(Math.log(fly.a.zoom) + fly.z * e - fly.dip * Math.sin(Math.PI * e)); steady(); dirty = true; if (fly.t >= 1) fly = null; }
+    else if (!ptr.size && dt && Math.hypot(...spin) > 4) { shove(spin[0] * dt, spin[1] * dt); const k = Math.exp(-dt * 3.2); spin = [spin[0] * k, spin[1] * k]; dirty = true; }
+    if (dirty) { dirty = false; over(); }
+    return { yaw: -cam.lon * RAD, pitch: -cam.lat * RAD, zoom: cam.zoom };
+  });
+
+  /* what you pinned */
+  const pics = new Map(), pic = (f) => { if (!pics.has(f.thumb)) { const im = new Image(); pics.set(f.thumb, im); im.onload = touch; store.mediaUrl(f.thumb, 'image/jpeg').then((u) => { im.src = u; }, () => {}); } return pics.get(f.thumb); };
+  const load = () => {
+    const list = store.entries(), on = (e) => Number.isFinite(e.place?.lat) && Number.isFinite(e.place.lon);
+    pins = list.filter(on).map((e) => { const face = e.media.find((f) => f.thumb) || (e.section === 'photos' ? null : connected(list, e).filter(isPhoto).flatMap((x) => x.media).find((f) => f.thumb)); return { e, d: dir(e.place.lat, e.place.lon), face, rank: e.section === 'photos' ? 2 : tripOf(list, e) ? 1 : 0 }; }).sort((a, b) => a.rank - b.rank);
+    pins.paths = tripsOf(list).map((t) => [t, ...momentsOf(list, t.id)].filter(on)).filter((p) => p.length > 1).map((p) => p.slice(1).map((b, i) => [dir(p[i].place.lat, p[i].place.lon), dir(b.place.lat, b.place.lon)]));
+    touch();
+  };
+  const hue = (p) => (p.e.place.dream ? '#b88cff' : p.e.section === 'photos' ? '#ffd28a' : '#ff6ab0');
+
+  /* names of places, biggest first, only where there is room */
+  const name = (L) => {
+    if (!book || !order) return; tagAt = performance.now(); tags = []; const taken = groups.map((q) => [q.x - 24, q.y - 14, q.x + 110, q.y + 14]), limit = Math.max(8, w * ht / 24000), low = Math.cos(Math.min(1.1, 1.5 / cam.zoom)), me = dir(cam.lat, cam.lon);
+    for (const i of order) {
+      const x = unit[i * 3], y = unit[i * 3 + 1], z = unit[i * 3 + 2]; if (x * me[0] + y * me[1] + z * me[2] < low) continue;
+      const [px, py, d] = L.put([x, y, z]); if (d < 0.42 || px < 4 || py < 60 || px > w - 40 || py > ht - 20) continue;
+      const r = [px - 6, py - 11, px + 16 + book.name(i).length * 7.5, py + 11]; if (taken.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) continue; taken.push(r); tags.push(i); if (tags.length >= limit) break;
+    }
+  };
+  const over = () => {
+    const W = skyEl.clientWidth, H = skyEl.clientHeight; if (W !== w || H !== ht || !c.width) { w = W; ht = H; const d = Math.min(2, devicePixelRatio || 1); c.width = w * d; c.height = ht * d; c.style.height = ht + 'px'; }
+    const k = c.width / w, L = lens(cam, w, ht); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, ht);
+    groups = []; for (const p of pins) { const [x, y, d] = L.put(p.d); if (d < 0.34 || x < -40 || y < -40 || x > w + 40 || y > ht + 40) continue; const near = groups.find((q) => Math.hypot(q.x - x, q.y - y) < (q.list[0].face ? 40 : 26)); if (near) near.list.push(p); else groups.push({ x, y, list: [p] }); }
+    if (performance.now() - tagAt > 140) name(L); else setTimeout(touch, 150);
+    g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineJoin = 'round';
+    for (const i of tags) { const [x, y, d] = L.put([unit[i * 3], unit[i * 3 + 1], unit[i * 3 + 2]]); if (d < 0.4) continue; const big = lights[i * 3 + 2] > 40; g.font = `${big ? 14 : 13}px system-ui, sans-serif`; g.globalAlpha = Math.min(1, (d - 0.38) * 5); g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,1,4,.85)'; const t = book.name(i); g.strokeText(t, x + 8, y); g.fillStyle = big ? '#f2eee6' : '#bdb8c6'; g.fillText(t, x + 8, y); } g.globalAlpha = 1;
+    // A trip is drawn as the hops between its moments, each one lifting off the ground a little.
+    for (const path of pins.paths || []) for (const [a, b] of path) {
+      const dot = Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]), an = Math.acos(dot); if (an < 1e-7) continue; g.strokeStyle = '#ff6ab0'; g.lineWidth = 1.8; g.setLineDash([3, 5]); g.beginPath(); let pen = false;
+      for (let i = 0; i <= 28; i++) { const f = i / 28, m = Math.sin((1 - f) * an) / Math.sin(an), n = Math.sin(f * an) / Math.sin(an), [x, y, d] = L.put([a[0] * m + b[0] * n, a[1] * m + b[1] * n, a[2] * m + b[2] * n], 1 + 0.22 * an * Math.sin(Math.PI * f)); if (d < 0.25) { pen = false; continue; } pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; } g.stroke(); g.setLineDash([]);
+    }
+    for (const q of [...groups].reverse()) {
+      const top = q.list[0], face = q.list.find((p) => p.face)?.face, im = face && pic(face), r = im ? 20 : 7, color = hue(top); g.shadowColor = color; g.shadowBlur = 16; g.fillStyle = im ? '#120c1c' : color; g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill(); g.shadowBlur = 0;
+      if (im?.naturalWidth) { g.save(); g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.clip(); g.drawImage(im, q.x - r, q.y - r, r * 2, r * 2); g.restore(); }
+      g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.arc(q.x, q.y, r + (im ? 0 : 4), 0, 7); g.stroke();
+      if (q.list.length > 1) { g.fillStyle = '#f6f4fa'; g.beginPath(); g.arc(q.x + r * 0.8 + 3, q.y - r * 0.8 - 3, 10, 0, 7); g.fill(); g.fillStyle = '#120c1c'; g.font = '600 12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(String(q.list.length), q.x + r * 0.8 + 3, q.y - r * 0.8 - 2.5); g.textAlign = 'left'; }
+      else if (top.rank < 2 && (cam.zoom > 2 || pins.length < 12)) { const t = nameOf(top.e); g.font = '600 14px system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#020104'; g.strokeText(t, q.x + r + 9, q.y); g.fillStyle = '#fff'; g.fillText(t, q.x + r + 9, q.y); }
+    }
+    if (mark) { const [x, y, d] = L.put(dir(mark.lat, mark.lon)); if (d > 0.3) { g.strokeStyle = '#7df0d2'; g.lineWidth = 2; for (const r of [6, 16]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); } } }
+  };
+
+  /* what a press does */
+  const near = (lat, lon) => { if (!book) return null; let best = -1, score = Infinity; const c0 = Math.cos(lat * RAD); for (let i = 0; i < lights.length; i += 3) { const a = lights[i] - lat; if (a > 1.5 || a < -1.5) continue; const b = wrap(lights[i + 1] - lon) * c0, d = Math.hypot(a, b) * 111 - Math.min(6, lights[i + 2] * 0.15); if (d < score) { score = d; best = i / 3; } } if (best < 0) return null; const t = book.read(best), far = km(lat, lon, t.lat, t.lon); return far < 160 ? { ...t, far, in: t.named ? `${t.region}, ${t.country}` : t.country } : null; };
+  const show = (...kids) => { card.hidden = false; card.replaceChildren(h('button', { type: 'button', class: 'shut', 'aria-label': 'Close', onclick: () => { card.hidden = true; mark = null; touch(); c.focus(); } }, '×'), ...kids.flat(9).filter(Boolean)); };
+  const write = async (o) => { const e = { ...blank('travel'), ...o }; await store.keepDraft(e); location.hash = `${P}/edit/${e.id}`; };
+  const at = (lat, lon, known) => {
+    mark = { lat: +lat.toFixed(5), lon: +lon.toFixed(5) }; touch();
+    const t = known || near(lat, lon), close = known || (t && t.far < 25), place = { name: close ? t.name : '', lat: mark.lat, lon: mark.lon, ...(t && (known || t.far < 40) ? { in: t.in } : {}), exact: true };
+    const head = [h('h2', {}, close ? t.name : t ? `${Math.round(t.far)} km from ${t.name}` : 'Far from any town'), h('p', { class: 'small' }, [t?.in, `${Math.abs(mark.lat).toFixed(3)}° ${mark.lat < 0 ? 'S' : 'N'}, ${Math.abs(mark.lon).toFixed(3)}° ${mark.lon < 0 ? 'W' : 'E'}`].filter(Boolean).join(' · '))];
+    if (draft) return show(head, h('button', { class: 'go', onclick: async () => { const e = structuredClone(store.draft(draft.id) || store.entry(draft.id) || draft); e.place = { ...place, name: e.place?.name && !e.place.in ? e.place.name : place.name, ...(e.place?.dream ? { dream: true } : {}) }; await store.keepDraft(e); location.replace(`${P}/edit/${e.id}`); } }, 'Pin it here'));
+    const trips = tripsOf(store.entries()).sort((a, b) => (b.id === start?.id) - (a.id === start?.id) || b.date.localeCompare(a.date)), pickFiles = h('input', { type: 'file', multiple: true, accept: 'image/*', id: 'spot-files', class: 'hide', onchange: () => incoming(pickFiles.files, { place, back: `${P}/globe`, album: start && start.section === 'travel' ? nameOf(start) : '' }) });
+    const which = h('select', { 'aria-label': 'Add a moment to a trip', onchange: () => { const t2 = store.entry(which.value); if (t2) write({ trip: t2.id, place, date: momentsOf(store.entries(), t2.id).at(-1)?.date || t2.date }); } }, h('option', { value: '' }, 'Add to a trip…'), trips.map((x) => h('option', { value: x.id }, nameOf(x))));
+    show(head, h('div', { class: 'do' }, h('label', { class: 'go', for: 'spot-files' }, 'Add photos here'), pickFiles, h('button', { onclick: () => write({ place }) }, 'New trip here'), trips.length > 0 && which));
+  };
+  const about = (list) => show(h('ol', { class: 'rows' }, list.slice(0, 30).map(({ e, face }) => h('li', {}, h('a', { class: 'row', href: `${P}/e/${e.id}` }, face ? h('span', { class: 'pic' }, thumb(face)) : null, h('span', { class: 'what' }, h('b', {}, nameOf(e)), h('small', {}, [day(e.date), e.place.name !== nameOf(e) && e.place.name, e.place.dream && 'somewhere to go'].filter(Boolean).join(' · '))))))), list.length === 1 && cam.zoom < 100 && h('div', { class: 'do' }, h('button', { onclick: () => go(list[0].e.place.lat, list[0].e.place.lon, Math.max(60, cam.zoom * 5)) }, 'Go closer')));
+  const press = (x, y) => {
+    const q = groups.map((o) => [Math.hypot(o.x - x, o.y - y), o]).sort((a, b) => a[0] - b[0])[0];
+    if (q && q[0] < 28 && !draft) { const P2 = q[1].list.map((p) => p.e.place), far = Math.max(...P2.map((p) => km(p.lat, p.lon, P2[0].lat, P2[0].lon))); if (P2.length > 1 && far > 8 && cam.zoom < 400) { card.hidden = true; mark = null; const lat = P2.reduce((s, p) => s + p.lat, 0) / P2.length, lon = P2[0].lon + P2.reduce((s, p) => s + wrap(p.lon - P2[0].lon), 0) / P2.length; return go(lat, lon, Math.max(cam.zoom * 2, Math.min(500, 4200 / far))); } return about(q[1].list); }
+    const s = lens(cam, w, ht).spot(x, y); if (s) at(s.lat, s.lon); else { card.hidden = true; mark = null; touch(); }
+  };
+
+  /* hands */
+  const pos = (ev) => [ev.clientX, ev.clientY], spread = () => { const p = [...ptr.values()]; return Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); }; let tapped = 0;
+  c.onpointerdown = (ev) => { c.setPointerCapture(ev.pointerId); ptr.set(ev.pointerId, pos(ev)); moved = ptr.size > 1 ? 99 : 0; fly = null; spin = [0, 0]; last = []; };
+  c.onpointermove = (ev) => {
+    const p = pos(ev), was = ptr.get(ev.pointerId); if (!was) { c.style.cursor = groups.some((q) => Math.hypot(q.x - p[0], q.y - p[1]) < 24) ? 'pointer' : 'grab'; return; }
+    if (ptr.size === 2) { const a = spread(), m = [...ptr.values()].reduce((s, q) => [s[0] + q[0] / 2, s[1] + q[1] / 2], [0, 0]); ptr.set(ev.pointerId, p); around(spread() / (a || 1), ...m); shove((p[0] - was[0]) / 2, (p[1] - was[1]) / 2); }
+    else { shove(p[0] - was[0], p[1] - was[1]); moved += Math.hypot(p[0] - was[0], p[1] - was[1]); ptr.set(ev.pointerId, p); last.push([ev.timeStamp, ...p]); last = last.slice(-5); } touch();
+  };
+  c.onpointerup = (ev) => {
+    ptr.delete(ev.pointerId); if (ptr.size) return;
+    if (moved >= 9) { const a = last[0], b = last.at(-1); if (b && ev.timeStamp - b[0] < 60 && b[0] > a[0]) { const s = (b[0] - a[0]) / 1000; spin = [(b[1] - a[1]) / s, (b[2] - a[2]) / s]; } touch(); return; }
+    if (ev.timeStamp - tapped < 320) { tapped = 0; clearTimeout(press.t); const s = lens(cam, w, ht).spot(...pos(ev)); if (s) go(s.lat, s.lon, cam.zoom * 3); return; }
+    tapped = ev.timeStamp; const p = pos(ev); clearTimeout(press.t); press.t = setTimeout(() => press(...p), 330);
+  };
+  c.onpointercancel = (ev) => ptr.delete(ev.pointerId);
+  c.addEventListener('wheel', (ev) => { ev.preventDefault(); around(Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0022)), ...pos(ev)); }, { passive: false });
+  c.addEventListener('keydown', (ev) => { const m = { ArrowLeft: [70, 0], ArrowRight: [-70, 0], ArrowUp: [0, 70], ArrowDown: [0, -70] }[ev.key]; if (m) { ev.preventDefault(); shove(...m); touch(); } else if (ev.key === '+' || ev.key === '=') go(cam.lat, cam.lon, cam.zoom * 2); else if (ev.key === '-') go(cam.lat, cam.lon, cam.zoom / 2); else if (ev.key === 'Enter') { ev.preventDefault(); at(cam.lat, cam.lon); } });
+
+  /* going somewhere by name */
+  const found = h('ul', { class: 'finds', hidden: true }), box = h('input', { type: 'search', placeholder: 'Fly to…', 'aria-label': 'Fly to a place', autocomplete: 'off', spellcheck: false });
+  const visit = (p) => { box.value = ''; found.hidden = true; box.blur(); go(p.lat, p.lon, p.in === undefined ? 24 : 90); at(p.lat, p.lon, { ...p, in: p.in || '' }); };
+  const offer = () => { const list = [...cities.spots(box.value), ...(book?.find(box.value) || [])].slice(0, 7); found.hidden = !list.length; found.replaceChildren(...list.map((p) => h('li', {}, h('button', { type: 'button', onclick: () => visit(p) }, h('b', {}, p.name), p.where && h('span', {}, p.where))))); return list; };
+  box.addEventListener('input', offer); box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const l = offer(); if (l[0]) visit(l[0]); } });
+  const b = (t, label, f) => h('button', { type: 'button', 'aria-label': label, onclick: f }, t), resize = () => touch();
+  fill('whole globe', c, h('div', { class: 'seek' }, box, found), h('div', { class: 'zoom' }, b('+', 'Closer', () => go(cam.lat, cam.lon, cam.zoom * 2.5)), b('−', 'Further', () => go(cam.lat, cam.lon, cam.zoom / 2.5)), b('All', 'Whole world', () => go(cam.lat * 0.5, cam.lon, 1))), draft && h('p', { class: 'say' }, 'Press the exact spot.'), card);
+  cities.load().then((x) => { book = x; const wait = () => { if (!lights) return setTimeout(wait, 200); const n = lights.length / 3, bins = Array.from({ length: 95 }, () => []); unit = new Float32Array(n * 3); for (let i = 0; i < n; i++) { unit.set(dir(lights[i * 3], lights[i * 3 + 1]), i * 3); bins[Math.max(0, Math.min(94, lights[i * 3 + 2]))].push(i); } order = bins.reverse().flat(); tagAt = 0; touch(); }; wait(); }, (e) => { show(h('p', {}, 'The names of places did not load. The globe still works.')); console.warn(e); });
+  load(); off = store.onChange(load); addEventListener('resize', resize);
+  const aim = draft?.place || start?.place; if (Number.isFinite(aim?.lat)) { const trip = start && !draft ? [start, ...momentsOf(store.entries(), start.id)].filter((e) => Number.isFinite(e.place?.lat)) : [], far = Math.max(0, ...trip.map((e) => km(e.place.lat, e.place.lon, aim.lat, aim.lon))); go(aim.lat, aim.lon, far > 5 ? Math.max(1.2, Math.min(200, 3200 / far)) : 40); if (draft) mark = aim; } else go(cam.lat, cam.lon, 1.25);
+  return () => { off(); clearTimeout(press.t); removeEventListener('resize', resize); sky.steer(null); };
+}

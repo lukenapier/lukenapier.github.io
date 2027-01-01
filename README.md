@@ -5,6 +5,8 @@
   - `universe.js` decides where you are from the address after the `#`, and holds the list of projects.
   - `personal/` is the private part. It is only code. The writing itself lives in a separate private repo, `lucashole-private`, as Markdown files.
   - `personal/cities.txt` is every town over about 500 people, from [GeoNames](https://www.geonames.org/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), repacked by `tools/pack-cities.mjs`.
+  - `personal/world.bin` is coastlines, borders and US state lines from [Natural Earth](https://www.naturalearthdata.com/) and the US Census, packed by `tools/pack-map.mjs`. The globe draws it with the towns as lights. No map server is ever asked, so nobody learns where you look.
+  - Photos are entries of their own with names, tags and `albums`. Anything joins to anything through `links` (ids, counted from both sides) or `[[names]]`. A travel moment names its `trip`; a room in a rabbit hole names the one above it in `up`.
   - `sw.js` keeps an offline copy on devices where the private part is set up. A new file the page needs must be added to its list.
 - `/wheelbite/`: the electric longboard builder. See its own README.
 

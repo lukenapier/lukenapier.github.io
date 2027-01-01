@@ -37,7 +37,7 @@ export function open(text) {
     return out;
   }
   return {
-    total,
+    total, read, name: (i) => names[i],
     // "cordoba", "cordoba, argentina" and "springfield illinois" all work.
     find(text2, max = 8) {
       const [q, hint] = text2.split(',').map((s) => flat(s).trim().replace(/\s+/g, ' ')); if (q.length < 2) return [];
@@ -49,6 +49,14 @@ export function open(text) {
   };
 }
 export const FILE = '/personal/cities.txt?v=e2999d91';
-let loading;
-export const load = () => loading ||= fetch(FILE).then((r) => { if (!r.ok) throw new Error('cities ' + r.status); return r.text(); }).then(open).catch((e) => { loading = null; throw e; });
+let loading, opening;
+const raw = () => loading ||= fetch(FILE).then((r) => { if (!r.ok) throw new Error('cities ' + r.status); return r.text(); }).catch((e) => { loading = null; throw e; });
+export const load = () => opening ||= raw().then(open).catch((e) => { opening = null; throw e; });
+// Only where the places are and how big: latitude, longitude and size for each, in degrees.
+export function points(text) {
+  const a = text.indexOf('\n') + 1, n = (text.indexOf('\n', a) - a) / 6, out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { let v = 0; for (let k = 0; k < 5; k++) v = v * BASE + text.charCodeAt(a + i * 6 + k) - 33; out[i * 3] = Math.floor(v / 36001) / 100 - 90; out[i * 3 + 1] = (v % 36001) / 100 - 180; out[i * 3 + 2] = text.charCodeAt(a + i * 6 + 5) - 33; }
+  return out;
+}
+export const lights = () => raw().then(points);
 export const spots = (text) => { const q = flat(text).trim(); return q.length < 2 ? [] : SPOTS.filter((s) => (' ' + flat(s.name)).includes(' ' + q)); };

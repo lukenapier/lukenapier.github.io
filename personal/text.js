@@ -2,10 +2,11 @@
 
 export const SECTIONS = [
   { id: 'journal', name: 'Journal', color: '#5cc8ff', title: 'Title, if it has one', body: 'What happened today?', about: 'Days, opinions, things you are working through.' },
-  { id: 'travel', name: 'Travel', color: '#3df0b0', title: 'Where?', body: 'What was it like?', about: 'Places you have been and places you dream of.' },
+  { id: 'travel', name: 'Travel', color: '#3df0b0', title: 'Where?', body: 'What was it like?', about: 'Trips you took, trips you dream of, and what happened on them.' },
   { id: 'rabbit', name: 'Rabbit holes', color: '#ffd23d', title: 'What are you chasing?', body: 'Notes, links, questions', about: 'Everything you fell into, and what you found down there.' },
   { id: 'duende', name: 'Duende', color: '#ff4fa3', title: 'Title, if it has one', body: 'Write it before it leaves.', about: 'Poems, essays, songs, experiments, art.' },
   { id: 'palabras', name: 'Palabras', color: '#ff8b38', title: 'La palabra', body: 'What it means, and where you heard it', about: 'Spanish words and phrases worth keeping.' },
+  { id: 'chess', name: 'Chess', color: '#d8f06a', title: 'Title, if it has one', body: 'What decided it? What did you miss?', about: 'Games worth a second look.' },
   { id: 'photos', name: 'Photos', color: '#b88cff', title: 'Title, if it has one', body: 'Caption', about: 'Every picture, from every part of this place.' },
 ];
 export const sectionOf = (id) => SECTIONS.find((s) => s.id === id) || SECTIONS[0];
@@ -24,7 +25,7 @@ export function blank(section = 'journal') {
 
 /* ---------- file format: markdown with a small header, readable by Obsidian ---------- */
 
-const KEYS = ['title', 'section', 'date', 'tags', 'place', 'media', 'look', 'share', 'created', 'updated'];
+const KEYS = ['title', 'section', 'date', 'tags', 'place', 'media', 'links', 'albums', 'trip', 'up', 'pgn', 'source', 'look', 'share', 'created', 'updated'];
 export function toFile(e) {
   const head = KEYS.filter((k) => e[k] !== undefined && e[k] !== null).map((k) => `${k}: ${JSON.stringify(e[k])}`);
   return `---\n${head.join('\n')}\n---\n${e.body}`;
@@ -42,7 +43,10 @@ export function fromFile(id, text) {
     let v; try { v = JSON.parse(raw); } catch { v = raw; }          // edited by hand, without quotes
     if (k === 'tags') v = Array.isArray(v) ? v.map(String) : String(v).replace(/[[\]"]/g, '').split(/[,\s]+/).filter(Boolean);
     if (k === 'media' && !Array.isArray(v)) continue;
-    if (k === 'title') v = String(v);
+    if (k === 'links') { if (!Array.isArray(v)) continue; v = [...new Set(v.filter((x) => isId(String(x))))]; }
+    if (k === 'albums') { if (!Array.isArray(v)) v = [v]; v = [...new Set(v.map((x) => cleanAlbum(String(x))).filter(Boolean))]; }
+    if ((k === 'trip' || k === 'up') && (!isId(String(v)) || v === id)) continue;
+    if (k === 'title' || k === 'pgn' || k === 'source') v = String(v);
     if (k === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
     e[k] = v;
   }
@@ -82,7 +86,7 @@ export function search(list, query) {
   const hits = [];
   for (const e of list) {
     const tags = tagsOf(e).map(fold), name = fold(nameOf(e));
-    const rest = fold([plain(e.body), e.place?.name || '', e.place?.in || '', sectionOf(e.section).name, e.date].join('\n'));
+    const rest = fold([plain(e.body), e.place?.name || '', e.place?.in || '', sectionOf(e.section).name, e.date, ...(e.albums || [])].join('\n'));
     let score = 0;
     const ok = words.every((w) => {
       if (w[0] === '#') { const t = w.slice(1); const hit = tags.some((x) => x === t || x.startsWith(t)); score += 2; return hit; }
@@ -103,6 +107,54 @@ export function isVerse(e) {
   if (e.section !== 'duende') return false;
   const lines = e.body.split('\n').filter((l) => l.trim());
   return lines.length > 1 && lines.filter((l) => l.length < 64).length / lines.length > 0.85;
+}
+
+/* ---------- connections ---------- */
+
+export const cleanAlbum = (s) => s.trim().replace(/\s+/g, ' ').slice(0, 80);
+export const isPhoto = (e) => e.section === 'photos' && e.media.some((f) => f.thumb);
+const tied = (a, b) => (a.links || []).includes(b.id);
+// Everything joined to an entry, from either side: connections first, then [[names]] in the writing.
+export function connected(list, e) {
+  const out = (e.links || []).map((id) => list.find((o) => o.id === id)).filter(Boolean);
+  const more = [...list.filter((o) => tied(o, e)).sort(newest), ...linksOf(e).map((n) => findByName(list, n)).filter(Boolean), ...backlinks(list, e)];
+  return [...new Set([...out, ...more])].filter((o) => o.id !== e.id);
+}
+// When a piece gets a new name, the [[old name]] in other pieces should follow. Returns the pieces to save.
+export function renamed(list, id, before, after) {
+  const a = fold(before); if (!before || a === fold(after) || /[[\]\n]/.test(after) || list.some((o) => o.id !== id && fold(nameOf(o)) === a)) return [];
+  return list.filter((o) => o.id !== id && linksOf(o).some((l) => fold(l) === a)).map((o) => ({ ...o, body: o.body.replace(LINK, (m, n) => (fold(n.trim()) === a ? `[[${after}]]` : m)) }));
+}
+
+/* ---------- albums, trips and rabbit holes ---------- */
+
+export const byTime = (a, b) => a.date.localeCompare(b.date) || String(a.media[0]?.taken || '').localeCompare(String(b.media[0]?.taken || '')) || String(a.created || a.id).localeCompare(String(b.created || b.id));
+export function albumsOf(list) {
+  const all = new Map();
+  for (const e of [...list].filter(isPhoto).sort((a, b) => byTime(b, a))) for (const n of e.albums || []) { if (!all.has(n)) all.set(n, []); all.get(n).push(e); }
+  return [...all].map(([name, photos]) => ({ name, photos })).sort((a, b) => newest(a.photos[0], b.photos[0]));
+}
+// A moment whose trip was deleted stands on its own, so nothing ever goes missing.
+export const tripOf = (list, e) => (e.section === 'travel' && e.trip && list.find((o) => o.id === e.trip && o.section === 'travel' && o.id !== e.id)) || null;
+export const tripsOf = (list) => list.filter((e) => e.section === 'travel' && !tripOf(list, e));
+export const momentsOf = (list, id) => list.filter((e) => e.section === 'travel' && e.trip === id && e.id !== id).sort(byTime);
+// Rabbit holes are trees: each room knows the one above it. A loop made by two devices at once is cut, not followed.
+export function warren(list) {
+  const rooms = new Map(list.filter((e) => e.section === 'rabbit').map((e) => [e.id, { e, up: null, kids: [], depth: 0, root: null }]));
+  for (const r of rooms.values()) {
+    const up = rooms.get(r.e.up); let at = up; while (at && at !== r) at = at.up;
+    if (up && at !== r) r.up = up;
+  }
+  for (const r of rooms.values()) r.up?.kids.push(r);
+  const first = (a, b) => String(a.e.created || a.e.id).localeCompare(String(b.e.created || b.e.id)), roots = [...rooms.values()].filter((r) => !r.up).sort((a, b) => newest(a.e, b.e));
+  for (const root of roots) { const todo = [root]; root.order = []; root.deep = 0; while (todo.length) { const r = todo.pop(); r.root = root; r.depth = r.up ? r.up.depth + 1 : 0; root.deep = Math.max(root.deep, r.depth); root.order.push(r); r.kids.sort(first); todo.push(...[...r.kids].reverse()); } }
+  return { rooms, roots };
+}
+// What goes along when a piece is shared: a trip's moments, or every room below this one.
+export function below(list, e) {
+  if (e.section === 'travel') return momentsOf(list, e.id);
+  if (e.section !== 'rabbit') return [];
+  const out = [], walk = (r) => { for (const k of r.kids) { out.push(k.e); walk(k); } }, r = warren(list).rooms.get(e.id); if (r) walk(r); return out;
 }
 
 /* ---------- light markdown, as data. Line breaks always count. ---------- */

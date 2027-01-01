@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toFile, fromFile, blank, tagsOf, linksOf, nameOf, search, backlinks, blocks, inline, plain, isVerse, isId, cleanTag, tagCounts } from '../personal/text.js';
+import { toFile, fromFile, blank, tagsOf, linksOf, nameOf, search, backlinks, blocks, inline, plain, isVerse, isId, cleanTag, tagCounts, connected, renamed, albumsOf, tripsOf, momentsOf, warren, below } from '../personal/text.js';
+import { takenAt } from '../personal/exif.js';
+import { weave } from '../personal/web.js';
+import { EXAMPLE } from '../personal/example.js';
 import { qr } from '../personal/qr.js';
 import fs from 'node:fs';
 import { land, W } from '../personal/land.js';
@@ -84,4 +87,39 @@ test('the offline copy includes every file the page needs', () => {
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), dir = new URL('../personal/', import.meta.url);
   for (const n of [...fs.readdirSync(dir).filter((x) => x.endsWith('.js')).map((x) => '/personal/' + x), '/sky.js', '/universe.js', '/style.css']) assert.ok(sw.includes(`'${n}'`), n);
   assert.match(FILE, /^\/personal\/cities\.txt\?v=[0-9a-f]{8}$/);
+});
+
+const id = (n) => `20270101-${String(n).padStart(8, '0')}`;
+test('links, albums, trips and rooms survive a file, and bad ones are dropped', () => {
+  const e = make({ id: id(1), section: 'travel', links: [id(2)], albums: ['Peru 2026'], trip: id(3), pgn: '1. e4 e5 *', source: 'https://lichess.org/abcdefgh' });
+  assert.deepEqual(fromFile(e.id, toFile(e)), e);
+  const bad = fromFile(id(1), `---\nlinks: ["nope", "${id(2)}"]\ntrip: "${id(1)}"\nup: "x"\nalbums: Summer\n---\n`); assert.deepEqual(bad.links, [id(2)]); assert.equal(bad.trip, undefined); assert.equal(bad.up, undefined); assert.deepEqual(bad.albums, ['Summer']);
+});
+test('a connection counts from both sides, once', () => {
+  const a = make({ id: id(1), title: 'A', links: [id(2)] }), b = make({ id: id(2), title: 'B', body: 'see [[A]] and [[C]]' }), c = make({ id: id(3), title: 'C' });
+  assert.deepEqual(connected([a, b, c], b).map((x) => x.title), ['A', 'C']); assert.deepEqual(connected([a, b, c], a).map((x) => x.title), ['B']);
+  assert.equal(renamed([a, b, c], id(1), 'A', 'New')[0].body, 'see [[New]] and [[C]]'); assert.equal(renamed([a, b, c], id(1), 'A', 'a').length, 0);
+  assert.equal(renamed([a, { ...c, title: 'A' }, b], id(1), 'A', 'New').length, 0, 'two pieces with that name: leave the writing alone');
+});
+test('moments belong to trips, and outlive them', () => {
+  const t = make({ id: id(1), section: 'travel' }), m2 = make({ id: id(2), section: 'travel', trip: id(1), date: '2026-05-02' }), m1 = make({ id: id(3), section: 'travel', trip: id(1), date: '2026-05-01' });
+  assert.deepEqual(tripsOf([t, m1, m2]), [t]); assert.deepEqual(momentsOf([t, m2, m1], id(1)), [m1, m2]); assert.equal(tripsOf([m1, m2]).length, 2);
+});
+test('rabbit holes know their depth, cut loops, and lay out without overlap', () => {
+  const w = warren(EXAMPLE); assert.equal(w.roots.length, 1); assert.equal(w.roots[0].order.length, EXAMPLE.length); assert.equal(w.roots[0].deep, 3); assert.equal(below(EXAMPLE, EXAMPLE[1]).length, 3);
+  const a = make({ id: id(1), section: 'rabbit', up: id(2) }), b = make({ id: id(2), section: 'rabbit', up: id(1) }), loop = warren([a, b]); assert.equal(loop.roots.length, 1); assert.equal(loop.roots[0].order.length, 2);
+  const many = Array.from({ length: 300 }, (_, i) => make({ id: id(i + 1), section: 'rabbit', ...(i % 60 ? { up: id(i - Math.floor((i % 60) / 2) || 1) } : {}) })), { all, holes } = weave(warren(many)); assert.equal(all.size, 300);
+  for (const o of holes) for (const p of holes) if (o !== p) assert.ok(Math.hypot(o.x - p.x, o.y - p.y) >= o.size + p.size); for (const s of all.values()) assert.ok(Number.isFinite(s.x + s.y));
+});
+test('the date a photo was taken is read from either byte order', () => {
+  for (const le of [true, false]) {
+    const d = new DataView(new ArrayBuffer(120)), t = 20; d.setUint16(t, le ? 0x4949 : 0x4d4d); d.setUint16(t + 2, 42, le); d.setUint32(t + 4, 8, le); d.setUint16(t + 8, 1, le); d.setUint16(t + 10, 0x8769, le); d.setUint16(t + 12, 4, le); d.setUint32(t + 14, 1, le); d.setUint32(t + 18, 30, le);
+    d.setUint16(t + 30, 1, le); d.setUint16(t + 32, 0x9003, le); d.setUint16(t + 34, 2, le); d.setUint32(t + 36, 20, le); d.setUint32(t + 40, 60, le); [...'2026:07:04 18:30:09'].forEach((c, i) => d.setUint8(t + 60 + i, c.charCodeAt(0)));
+    assert.equal(takenAt(new Uint8Array(d.buffer)), '2026-07-04T18:30:09');
+  }
+  assert.equal(takenAt(new Uint8Array(3000)), ''); assert.equal(takenAt(new Uint8Array([0x49, 0x49, 42, 0, 255, 255, 255, 255, ...new Uint8Array(30)])), '');
+});
+test('albums gather photos, newest first', () => {
+  const p = (n, date, albums) => make({ id: id(n), section: 'photos', date, albums, media: [{ file: 'media/x.jpg', thumb: 'media/x-s.jpg', type: 'image/jpeg' }] });
+  assert.deepEqual(albumsOf([p(1, '2026-01-01', ['Old']), p(2, '2026-03-01', ['New', 'Old'])]).map((a) => [a.name, a.photos.length]), [['New', 1], ['Old', 2]].sort());
 });

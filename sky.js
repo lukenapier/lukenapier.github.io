@@ -16,7 +16,7 @@ const SHAPES = [
   { id: 'serpents', name: 'Serpents', folds: 5, twist: 1, melt: 0.15, mirrors: 1, tilt: 0.05 },
 ];
 // Shapes that only exist inside the miniverses, numbered after the ones above.
-export const SHAPE = { jellyfish: 0, veil: 1, spiral: 2, flower: 3, torus: 4, serpents: 5, cube: 6, chess: 7, board: 8, eye: 9, globe: 10 };
+export const SHAPE = { jellyfish: 0, veil: 1, spiral: 2, flower: 3, torus: 4, serpents: 5, cube: 6, chess: 7, board: 8, eye: 9, globe: 10, hole: 11 };
 // cycles: colours slowly travel along the shape.
 export const PALETTES = [
   { id: 'vine', name: 'Vine', stops: ['#00d68f', '#c6f432', '#ffab1a', '#ff2a8a', '#7a2cff'], cycles: true },
@@ -64,7 +64,8 @@ layout(location=0) in vec4 a;
 uniform float uTime, uMix, uMelt, uAspect, uDpr, uGain, uPoint;
 uniform vec4 uFrom, uTo;      // shape, folds, twist, mirrors
 uniform vec2 uRot, uMouse;
-uniform float uPush, uShift;
+uniform float uPush, uShift, uZoom, uLift, uWakeOn;
+uniform sampler2D uWake;
 uniform vec3 uPal[5];
 uniform vec4 uTint;
 uniform float uCam, uSuck, uSwirl, uPulse, uOpen, uTurn, uAct, uPinN;
@@ -262,25 +263,41 @@ vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
     p.y += .25; p.zy *= rot(roll); p.y += air * .95 - .2; p += g * (.01 + dust * .8);
     if (a.z < .85) p.xz *= rot(sin(t * .9 - .7) * .2);
     p *= mix(.84, .98, clamp(uAspect, 0., 1.));
-  } else if (id == 9) {                           // an eye that follows you, and shuts when this place is locked
+  } else if (id == 9) {                           // a cosmic eye: threads combed out of a black pupil, lids braided from streams of stars
     float op = uOpen * (1. - .96 * smoothstep(.985, 1., sin(t * .7)) * step(.5, uOpen));
-    vec2 look = uMouse * vec2(.3, .16) * uPush + .05 * vec2(sin(t * .4), cos(t * .31));
-    if (a.z < .36) {                              // lids, echoing outward
-      float n = floor(a.y * 9.), u = a.x * 2. - 1., sg = r3 < .5 ? 1. : -1., lift = sg > 0. ? mix(-.44, 1., op) : mix(.5, .85, op);
-      float cv = pow(max(0., 1. - u * u), .8 + n * .03), am = .86 * lift + n * n * .012 + n * .05 + .02 * sin(t * .8 - n * .7) * n;
-      p = vec3(u * (1.62 + n * .045), cv * (sg * (am - .86 * lift) + .86 * (sg > 0. ? lift : -lift)), -.02 * n - .25 * u * u);
-      p.y += .035 * n * .3 * sin(u * F * 3. + t * .6 + n) * cv;
-      c = .55 + n * .07; e = 1.3 - n * .11; loose = .15;
-    } else {
-      float ph = TAU * a.y, s = r2; if (r3 < .75) ph = TAU * (floor(a.y * F * 9.) + .5 + .2 * g.x) / (F * 9.);
-      float pupil = .2 + .05 * sin(t * .9) + .06 * uPulse, R;
-      if (a.z < .9) { R = mix(pupil, .76, sqrt(s)); ph += T * .5 * sin(s * 5. + t * .3) * (1. - s) + .05 * sin(s * 20. - t); R *= 1. + .05 * cos(ph * F) * s; c = s * .55 + .03 * cos(ph * F); e = 1.15 - .3 * s; }
-      else { R = .95 + .75 * s; c = .95; e = .22; }
-      p = vec3(vec2(cos(ph), sin(ph)) * R + look * step(a.z, .9), .22 * cos(min(R, 1.) * 1.5));
-      float cv = pow(max(0., 1. - p.x * p.x / 2.6), .8) * .86, up = cv * mix(-.44, 1., op), dn = -cv * mix(.5, .85, op);
-      e *= step(dn - .02, p.y) * step(p.y, up + .02); loose = .1;
+    vec2 look = uMouse * vec2(.2, .1) * uPush + .035 * vec2(sin(t * .4), cos(t * .31));
+    float up = mix(-.42, 1., op), dn = mix(.5, 1., op);
+    if (a.z < .52) {                              // iris
+      float N = 190., k = floor(a.y * N), hk = h(k + .5), s = a.z < .44 ? pow(a.x, 1.35) : .5 + .6 * a.x;
+      float ph = TAU * (k + hk) / N, rim = .43 + .025 * sin(t * .9) + .05 * uPulse, lit = .5 + .5 * cos(ph + .62); lit *= lit;
+      float R = rim + (.3 + .3 * hk + .16 * lit) * s;
+      ph += s * (.075 * sin(ph * 9. + t * .12) + .04 * sin(ph * 23. - t * .2)) + s * s * .085 * sin(s * 7. + k * .9 - t * .8);   // combed into locks, loose at the tips
+      p = vec3(vec2(cos(ph) * 1.03, sin(ph) * .97) * R + look * (1. - .3 * s), .12 * (1. - s)) + g * (.004 + .012 * s);
+      vec3 warm = s < .3 ? mix(vec3(1., .8, .66), vec3(1., .3, .03), s / .3) : s < .62 ? mix(vec3(1., .3, .03), vec3(.95, .72, .08), (s - .3) / .32) : mix(vec3(.95, .72, .08), vec3(.04, .9, .42), min(1., (s - .62) / .35));
+      vec3 cool = s < .45 ? mix(vec3(.5, .2, .55), vec3(.14, .12, 1.), s / .45) : mix(vec3(.14, .12, 1.), vec3(0., .7, 1.), min(1., (s - .45) / .5));
+      gCol = mix(cool, warm, smoothstep(.12, .6, lit + .16 * sin(ph * 5.))); gOwn = 1.;
+      e = (.5 + 1.25 * lit) * (1.25 - .8 * min(1., s)) * smoothstep(0., .03, s); if (a.z >= .44) e = r3 < .3 ? 1.9 : .25;   // beads of light past the ends
+      if (a.z > .505) { gCol = vec3(.03, .05, .5); R = rim * sqrt(r2) * .98; p = vec3(vec2(cos(TAU * a.y), sin(TAU * a.y)) * R + look, 0.); e = .16 * smoothstep(.1, .43, R); }
+      float q = exp(-p.x * p.x * .6);
+      e *= smoothstep(.0, .05, (1.02 * q - .14) * up - p.y) * smoothstep(.0, .05, p.y + (1.02 * q - .14) * dn); loose = .03;
+    } else {                                      // the lids, and what blows off them
+      float top = a.y < .5 ? 1. : -1., n = floor(fract(a.y * 2.) * 22.), hn = h(n + 30. * top), x = (fract(a.x + t * .006 * (.5 + hn) * top) * 2. - 1.) * 3.3;
+      float q = exp(-x * x * .6), ax = abs(x), lid = (1.02 * q - .14) * (top > 0. ? up : dn) * top;
+      lid += smoothstep(.9, 3., ax) * (.3 * sin(x * 1.5 + top * .8 + t * .1) + .16 * x * .8);
+      float wide = .025 + .05 * (.5 + .5 * sin(x * 3.1 + top * 2.)) + .2 * smoothstep(1.1, 3., ax);
+      float y = lid + top * wide * .8 + wide * (sin(x * (1.1 + 1.6 * hn) + n * 2.1 + t * .22) + .3 * sin(x * 5. + n - t * .3)), fade = 1.;
+      if (a.z > .76) {                            // wisps peeling away
+        float j = floor(a.y * 90.), hj = h(j + 3.), x0 = (h(j * 1.7 + 2.) * 2. - 1.) * 2.5, s = pow(a.x, .8), side = a.y < .5 ? 1. : -1.; q = exp(-x0 * x0 * .6);
+        float base = (1.02 * q - .14) * (side > 0. ? up : dn) * side + smoothstep(.9, 3., abs(x0)) * (.3 * sin(x0 * 1.5 + side * .8 + t * .1) + .128 * x0);
+        float sway = s * s * (.55 * sin(hj * 9. + t * .16) + .3 * x0) + .1 * s * sin(s * 6. + j - t * .5);
+        x = x0 + sway + (a.w - .5) * .26 * s + s * .16 * (floor(r2 * 5.) / 4. - .5); y = base + side * s * (.45 + 1.05 * hj) + .07 * s * sin(s * 8. + j * 2. + t * .4 + r2); fade = .85 * pow(1. - s, 1.1);
+      }
+      p = vec3(x, y, -.12 - .1 * hn) + g * (.009 + .03 * smoothstep(1., 3., ax));
+      c = x * .21 + .09 * sin(n * 1.3) + .15 * top + .06 * sin(x * 4.); e = 1.25 * fade * (.55 + .8 * pow(.5 + .5 * sin(x * 2.3 + top * 1.4 + t * .15), 2.)); loose = .25;
+      if (r3 < .03) { p += (vec3(r1, r2, a.x) - .5) * 2.4; e = 1.4; }
     }
-    p += g * (.012 + .9 * dust);
+    if (a.z > .52) p += g * .9 * dust;
+    p *= 1.14;
   } else if (id == 10) {                          // the world, with your places on it
     float la, lo; const float GR = 1.42;
     if (uPinN > .5 && a.w < .05) {
@@ -294,6 +311,15 @@ vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
       vec3 d = vec3(cos(la) * sin(lo), sin(la), cos(la) * cos(lo));
       p = d * GR + g * (.012 + .9 * dust); gN = d; gSolid = 1.; c = on ? .18 + la * .16 : .62; e = on ? 1.25 : .28; loose = .03;
     }
+  } else if (id == 11) {                          // down the rabbit hole: you are always falling
+    float u = a.x; if (r3 < .4) u = (floor(a.x * 30.) + .5 + .1 * g.x) / 30.;      // rings
+    u = fract(u - t * .022); float z = mix(4.3, -15., pow(u, .8)), ph = TAU * a.y;
+    if (r3 >= .4 && r3 < .85) ph = TAU * (floor(a.y * F * 4.) + .5 + .15 * g.y) / (F * 4.);     // roots running down the walls
+    ph += T * z * .22 + .12 * sin(z * .9 + t * .3);
+    float R = 1.5 + .16 * cos(F * ph + z * .7 + t * .2) + .09 * sin(z * 2.3);
+    p = vec3(cos(ph) * R, sin(ph) * R, z) + g * (.02 + 1.2 * dust);
+    p.xy += smoothstep(2., -15., z) * vec2(1.9 * sin(z * .26 + t * .13), 1.5 * sin(z * .21 + 1.3 - t * .11));
+    c = u * 1.25 + .08 * sin(ph * 2.); e = 1.5 * smoothstep(0., .1, u) * smoothstep(1., .55, u); loose = .25;
   } else {                                        // serpents: two snakes climbing each other
     float s = a.x, side = floor(a.y * 2.), y = (s * 2. - 1.) * 1.7;
     float ang = T * y * 2.3 + side * 3.14159 - t * .22, dir = r3 < .5 ? 1. : -1.;
@@ -348,9 +374,9 @@ void main() {
   float depth = 4.6 - p.z - uCam;
   if (depth < .06) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; vCol = vec3(0.); return; }
   float fit = clamp(uAspect * 1.25, .62, 1.);
-  vec2 s = vec2(p.x, p.y + .12) * 2.05 * fit / depth;
-  vec2 d = s - uMouse * vec2(uAspect, 1.);
-  s += normalize(d + 1e-4) * exp(-dot(d, d) * 16.) * .13 * uPush;
+  vec2 s = vec2(p.x, p.y + uLift) * 2.05 * fit * uZoom / depth;
+  vec3 stir = vec3(0.);                             // the water the pointer just moved through: drift, and how much it lights up
+  if (uWakeOn > .5) { stir = textureLod(uWake, s / vec2(uAspect, 1.) * .5 + .5, 0.).xyz; float an = (a.w - .5) * 2.6; s += mat2(cos(an), sin(an), -sin(an), cos(an)) * stir.xy * (.35 + .9 * a.z); }
   gl_Position = vec4(s.x / uAspect, s.y, 0., 1.);
 
   float px = uPoint * (.75 + .9 * a.w * a.w) * size * 4.6 / depth;
@@ -360,6 +386,7 @@ void main() {
   gl_PointSize = max(1., px * uDpr);
   float shrink = min(1., px * uDpr);
   vec3 col = mix(mix(pal(c - uShift), hue, own), uTint.rgb, uTint.a);
+  float spark = min(1., stir.z); col = mix(col, pal(c - uShift + .22), spark * .45); e *= 1. + 1.5 * spark * step(.45, a.y * a.w + .3 * spark);
   float near = clamp(1.25 - (depth - 4.6) * .3, .35, 1.7) * min(1., 4.6 / (depth * .55 + 1.)) ;
   near *= smoothstep(.06, .9, depth);
   vCol = col * e * near * glow * shrink * shrink * uGain;
@@ -369,7 +396,7 @@ void main() {
 const FAR = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 a;
-uniform vec4 uAt[6], uHue[6];            // x, y, size, seed / colour, brightness
+uniform vec4 uAt[8], uHue[8];            // x, y, size, seed / colour, brightness
 uniform float uTime, uAspect, uDpr, uGather, uSwirl, uGain, uN, uPoint;
 uniform vec2 uMouse; uniform float uPush;
 out vec3 vCol;
@@ -406,6 +433,18 @@ void main() { float d = length(gl_PointCoord - .5) * 2.; o = vec4(vCol * smooths
 const QUAD = `#version 300 es
 out vec2 uv;
 void main() { uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
+
+// What the pointer stirs up. Red and green hold a push that drifts along with itself, blue holds light that dies out.
+const WAKE = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D uPrev; uniform vec4 uMove; uniform vec2 uGo; uniform vec3 uHow;   // from and to, speed, aspect / push kept / light kept
+void main() {
+  vec2 push = texture(uPrev, uv).xy; vec4 old = texture(uPrev, uv - push / vec2(uHow.x, 1.) * .12);
+  vec2 q = (uv * 2. - 1.) * vec2(uHow.x, 1.), ab = uMove.zw - uMove.xy, d = q - uMove.xy - ab * clamp(dot(q - uMove.xy, ab) / max(dot(ab, ab), 1e-6), 0., 1.);
+  float near = exp(-dot(d, d) * 90.), l = length(uGo);
+  o = vec4(mix(old.xy * uHow.y, uGo * .075, near * min(.5, l * .3)), min(1.2, old.z * uHow.z + near * min(.22, l * .09)), 1.);
+}`;
 
 // Small blurred copy of the picture that remembers earlier frames, which is both glow and trails.
 const ECHO = `#version 300 es
@@ -459,11 +498,12 @@ const set = load();
 const save = () => { try { localStorage.setItem('sky', JSON.stringify(set)); } catch { /* fine */ } };
 // The homepage shows what the person picked. Every other place brings its own scene.
 let scene = null;
-const now = () => scene || { ...set, pal: PALETTES[set.palette].stops, cycles: PALETTES[set.palette].cycles, tilt: SHAPES[set.shape].tilt, faces: SHAPES[set.shape].faces };
+const now = () => scene || { ...set, pal: PALETTES[set.palette].stops, cycles: PALETTES[set.palette].cycles, tilt: SHAPES[set.shape].tilt, faces: SHAPES[set.shape].faces, yaw: 0, sway: 0.45 };
 const config = () => { const s = now(); return [s.shape, s.folds, s.twist, s.mirrors]; };
 export const make = (o) => { const base = SHAPES[o.shape] || { folds: 6, twist: 1, melt: 0.02, mirrors: 1, tilt: 0.3 }, p = PALETTES[o.palette ?? 0]; return { trails: 0.35, speed: 1, faces: base.faces, folds: base.folds, twist: base.twist, melt: base.melt, mirrors: base.mirrors, tilt: base.tilt, pal: p.stops, cycles: p.cycles, sway: 0.45, yaw: 0, ...o }; };
 
-const view = { yaw: 0.4, pitch: 0, vy: 0, tilt: SHAPES[set.shape].tilt, melt: set.melt, shift: 0, mouse: [0, 0], push: 0, pushGoal: 0, tint: [1, 1, 1, 0], tintGoal: 0, pal: PALETTES[set.palette].stops.map(rgb), turn: 0, act: 0, pulse: 0, pulseGoal: 0, open: 1, openGoal: 1, dim: 1, dimGoal: 1, drop: 0 };
+const view = { yaw: 0.4, pitch: 0, vy: 0, tilt: SHAPES[set.shape].tilt, melt: set.melt, shift: 0, mouse: [0, 0], push: 0, pushGoal: 0, tint: [1, 1, 1, 0], tintGoal: 0, pal: PALETTES[set.palette].stops.map(rgb), turn: 0, act: 0, pulse: 0, pulseGoal: 0, open: 1, openGoal: 1, dim: 1, dimGoal: 1, zoom: 1, zoomGoal: 1, aim: null };
+let pilot = null, layer = null, been = null;
 let galaxies = [], pins = [], trip = null, acting = null, onTap = null;
 let from = config(), to = config(), mix = 1, time = 20;
 
@@ -542,7 +582,8 @@ canvas.addEventListener('pointermove', (e) => {
   view.mouse = [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2];
   view.pushGoal = 1;
   const last = pointers.get(e.pointerId);
-  if (last && pointers.size === 1) {
+  if (last && pointers.size === 1 && !now().lock) {
+    view.aim = null;
     const dx = (e.clientX - last[0]) * 0.006;
     view.yaw -= dx; view.vy = -dx * 0.5;
     view.pitch = Math.max(-1.5, Math.min(1.5, view.pitch + (e.clientY - last[1]) * 0.006));
@@ -557,10 +598,10 @@ canvas.addEventListener('pointerleave', () => { view.pushGoal = 0; });
 /* ---------- what other files can do ---------- */
 
 const OUT = 0.95, IN = 1.5;
-function wear(next) { scene = next; view.tintGoal = 0; }
+function wear(next) { scene = next; view.tintGoal = 0; view.aim = null; view.zoomGoal = 1; }
 function arrive() {
   trip.swapped = true; trip.t = 0; wear(trip.next); from = to = config(); mix = 1;
-  const n = now(); view.pal = n.pal.map(rgb); view.tilt = n.tilt; view.melt = n.melt; view.pitch = 0; view.yaw = n.yaw; view.shift = 0; view.tint[3] = 0;
+  const n = now(); view.pal = n.pal.map(rgb); view.tilt = n.tilt; view.melt = n.melt; view.pitch = 0; view.yaw = n.yaw; view.zoom = 1; view.shift = 0; view.tint[3] = 0;
   for (const fn of trip.swaps) fn();
 }
 export const sky = {
@@ -574,7 +615,7 @@ export const sky = {
     setTimeout(() => { if (trip === mine && !mine.swapped) arrive(); }, OUT * 1000 + 350);   // the page never waits on a slow or paused animation
   },
   // Same place, different shape.
-  morph(next) { if (trip && !trip.swapped) { trip.next = next; return; } wear(next); if (mix >= 1) { from = to; mix = still.matches ? 1 : 0; } to = config(); wake(); },
+  morph(next) { if (trip && !trip.swapped) { trip.next = next; return; } const same = mix >= 1 && from[0] === to[0]; wear(next); if (same && String(config()) === String(to)) { wake(); return; } if (mix >= 1) { from = to; mix = still.matches ? 1 : 0; } to = config(); wake(); },
   galaxies(list) { galaxies = list.map((g) => ({ glow: 0.75, ...g, rgb: rgb(g.color) })); wake(); },
   hover(key) { for (const g of galaxies) g.goal = g.key === key ? 1.5 : 0.75; wake(); },
   pins(list) { pins = list.slice(0, 24); wake(); },
@@ -582,7 +623,16 @@ export const sky = {
   pulse(v) { view.pulseGoal = v; },
   open(v) { view.openGoal = v ? 1 : 0; wake(); },
   dim(v) { view.dimGoal = v; wake(); },
-  face(lat, lon) { view.yaw = -lon * Math.PI / 180; view.pitch = Math.max(-0.9, Math.min(0.9, 0.3 - lat * Math.PI / 180)) - now().tilt; wake(); },
+  // Turn the globe to a spot. hold keeps it there instead of letting the world turn on.
+  face(lat, lon, { zoom = 1, hold = false } = {}) {
+    const yaw = -lon * Math.PI / 180, pitch = Math.max(-1.3, Math.min(1.3, (hold ? 0.3 / zoom : 0.3) - lat * Math.PI / 180)) - now().tilt; view.zoomGoal = zoom;
+    if (hold) view.aim = { yaw, pitch }; else { view.yaw = yaw; view.pitch = pitch; } wake();
+  },
+  // While someone is steering the globe by hand, they say where the camera is on every frame.
+  steer(fn) { pilot = fn; if (fn) view.aim = null; wake(); },
+  layer(fn) { layer = fn; wake(); },
+  camera: () => ({ yaw: view.yaw, pitch: view.pitch + view.tilt, zoom: view.zoom }),
+  wake() { wake(); },
   tap(fn) { onTap = fn; },
   calm() { trip = null; acting = null; view.act = 0; },
 };
@@ -611,7 +661,7 @@ function start() {
 
   function setup() {
     const hdr = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
-    R = { hdr, dots: program(VERT, FRAG), far: program(FAR, FRAG), echo: program(QUAD, ECHO), show: program(QUAD, SHOW), empty: gl.createVertexArray(), vao: gl.createVertexArray(), w: 0, h: 0 };
+    R = { hdr, dots: program(VERT, FRAG), far: program(FAR, FRAG), echo: program(QUAD, ECHO), wake: program(QUAD, WAKE), show: program(QUAD, SHOW), empty: gl.createVertexArray(), vao: gl.createVertexArray(), w: 0, h: 0 };
     const seeds = new Float32Array(MAX * 4);
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     gl.bindVertexArray(R.vao);
@@ -623,7 +673,7 @@ function start() {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, land());
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    size();
+    R.lit = null; size();
   }
 
   function target(w, h) {
@@ -645,11 +695,12 @@ function start() {
     const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4.2e6 / (cw * ch)));   // keep 4K screens smooth
     const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
     if (w === R.w && h === R.h) return;
-    for (const t of [R.scene, R.a, R.b]) if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+    for (const t of [R.scene, R.a, R.b, R.wa, R.wb]) if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
     canvas.width = w; canvas.height = h;
     Object.assign(R, { w, h, dpr, scene: target(w, h) });
     const q = Math.max(1, Math.round(h / 270));
     R.a = target(Math.ceil(w / q), Math.ceil(h / q)); R.b = target(Math.ceil(w / q), Math.ceil(h / q));
+    if (R.hdr) { const k = 150 / Math.min(w, h); R.wa = target(Math.ceil(w * k), Math.ceil(h * k)); R.wb = target(Math.ceil(w * k), Math.ceil(h * k)); }
   }
 
   const bind = (unit, tex, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc, unit); };
@@ -679,7 +730,12 @@ function start() {
     view.turn += dt * (0.85 + 6 * Math.sin(Math.PI * view.act)) * s.speed;
     mix = Math.min(1, mix + dt / 2.6);
     view.yaw += view.vy; view.vy *= Math.exp(-dt * 3);
-    if (s.faces) {
+    let lift = 0.12;
+    if (pilot) { const c = pilot(dt); view.yaw = c.yaw; view.pitch = c.pitch - view.tilt; view.zoom = c.zoom; lift = 0; view.vy = 0; }
+    else { view.zoom *= (view.zoomGoal / view.zoom) ** ease(1.8); lift /= view.zoom; }
+    if (pilot) { /* someone is steering */ }
+    else if (view.aim) { const off = view.aim.yaw - view.yaw; view.yaw += (off - Math.round(off / 6.2832) * 6.2832) * ease(2); view.pitch += (view.aim.pitch - view.pitch) * ease(2); }
+    else if (s.faces) {
       const off = view.yaw - s.yaw - s.sway * Math.sin(time * 0.17);
       if (!pointers.size) view.yaw -= (off - Math.round(off / 6.2832) * 6.2832) * ease(0.7);
     } else view.yaw += dt * (s.spin ?? 0.07) * s.speed;
@@ -689,12 +745,20 @@ function start() {
     view.melt += (s.melt - view.melt) * ease(3);
     view.pulse += (view.pulseGoal - view.pulse) * ease(14); view.open += (view.openGoal - view.open) * ease(2.2); view.dim += (view.dimGoal - view.dim) * ease(2.5);
     for (const g of galaxies) g.glow += ((g.goal ?? 0.75) - g.glow) * (dt ? ease(6) : 1);
+    if (s.lock) view.pitch -= view.pitch * ease(2);
     view.push += (view.pushGoal - view.push) * ease(4);
     view.tint[3] += (view.tintGoal - view.tint[3]) * ease(3);
     const goal = s.pal.map(rgb);
     view.pal = view.pal.map((c, i) => c.map((v, j) => v + (goal[i][j] - v) * ease(2.5)));
 
-    const { dots, far, echo, show } = R;
+    const { dots, far, echo, show } = R, aspect = R.w / R.h;
+    if (R.wa && dt) {
+      const at = [view.mouse[0] * aspect, view.mouse[1]]; if (!been || view.pushGoal === 0) been = at;
+      const go = [0, 1].map((i) => Math.max(-4, Math.min(4, (at[i] - been[i]) / dt))), w = R.wake;
+      gl.disable(gl.BLEND); gl.bindVertexArray(R.empty); gl.useProgram(w.p); gl.bindFramebuffer(gl.FRAMEBUFFER, R.wb.fb); gl.viewport(0, 0, R.wb.w, R.wb.h);
+      bind(0, R.wa.tex, w.u.uPrev); gl.uniform4f(w.u.uMove, ...been, ...at); gl.uniform2f(w.u.uGo, ...go); gl.uniform3f(w.u.uHow, aspect, Math.exp(-dt * 1.5), Math.exp(-dt * 1.1));
+      gl.drawArrays(gl.TRIANGLES, 0, 3); [R.wa, R.wb] = [R.wb, R.wa]; been = at;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, R.scene.fb); gl.viewport(0, 0, R.w, R.h);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(dots.p); gl.bindVertexArray(R.vao);
@@ -704,14 +768,20 @@ function start() {
     // Same overall brightness whatever the screen size or particle count.
     const area = R.w * R.h / (R.dpr * R.dpr);
     f(u.uPoint, Math.min(1.7, Math.max(1.05, Math.sqrt(area) / 700)));
-    f(u.uGain, hush * view.dim * 0.42 * Math.min(2.2, (220000 / count) * Math.min(1.3, area / 1.1e6 + 0.2)));
+    const thin = s.shape === SHAPE.globe ? Math.max(0, 1 - Math.log(Math.max(1, view.zoom)) / 1.9) : 1;     // close up, the map takes over from the particles
+    f(u.uZoom, view.zoom); f(u.uLift, lift); f(u.uWakeOn, R.wa && dt ? 1 : 0); if (R.wa) bind(3, R.wa.tex, u.uWake);
+    f(u.uGain, thin * hush * view.dim * 0.42 * Math.min(2.2, (220000 / count) * Math.min(1.3, area / 1.1e6 + 0.2)));
     gl.uniform4fv(u.uFrom, from); gl.uniform4fv(u.uTo, to);
     gl.uniform2f(u.uRot, view.yaw, view.tilt + view.pitch); gl.uniform2fv(u.uMouse, view.mouse);
     gl.uniform3fv(u.uPal, view.pal.flat()); gl.uniform4fv(u.uTint, view.tint);
     f(u.uCam, cam); f(u.uSuck, suck); f(u.uSwirl, swirl); f(u.uPulse, view.pulse); f(u.uOpen, view.open); f(u.uTurn, view.turn); f(u.uAct, view.act); f(u.uPinN, pins.length);
     if (pins.length) gl.uniform4fv(u.uPins, pins.flatMap((p) => [p.lat * Math.PI / 180, p.lon * Math.PI / 180, p.dream ? 1 : 0, 0]));
     bind(2, R.land, u.uLand);
-    gl.drawArrays(gl.POINTS, 0, count);
+    if (thin > 0) gl.drawArrays(gl.POINTS, 0, count);
+    if (layer && s.shape === SHAPE.globe) {
+      const show = (from[0] === SHAPE.globe || mix >= 1 ? 1 : mix * mix) * (trip ? (1 - gather) ** 2 * (trip.swapped ? 1 : 0.6) : 1);
+      layer(gl, { yaw: view.yaw, pitch: view.tilt + view.pitch, zoom: view.zoom, lift, fit: Math.min(1, Math.max(0.62, aspect * 1.25)), aspect, dpr: R.dpr, time, gain: show * (0.35 + 0.65 * view.dim), cam }, R);
+    }
 
     if (galaxies.length) {
       const w = far.u, n = Math.min(count, galaxies.length * 5200);
@@ -749,8 +819,8 @@ function start() {
   // Reduced motion: hold still, but answer when someone changes something.
   function settle() {
     frame = 0; mix = 1;
-    const s = now(); to = config(); view.open = view.openGoal; view.dim = view.dimGoal; view.pulse = 0;
-    view.tilt = s.tilt; if (s.faces && !pointers.size) view.yaw = s.yaw + 0.2; if (!s.cycles) view.shift = 0; view.melt = s.melt; view.vy = 0; view.push = 0; view.tint[3] = view.tintGoal; view.pal = s.pal.map(rgb);
+    const s = now(); to = config(); view.open = view.openGoal; view.dim = view.dimGoal; view.pulse = 0; view.zoom = view.zoomGoal; if (view.aim) { view.yaw = view.aim.yaw; view.pitch = view.aim.pitch; } if (s.lock) view.pitch = 0;
+    view.tilt = s.tilt; if (s.faces && !pointers.size) view.yaw = s.yaw + (s.lock ? 0 : 0.2); if (!s.cycles) view.shift = 0; view.melt = s.melt; view.vy = 0; view.push = 0; view.tint[3] = view.tintGoal; view.pal = s.pal.map(rgb);
     draw(0);
   }
   wake = () => { if (still.matches && !frame) frame = requestAnimationFrame(settle); };

@@ -10,6 +10,7 @@ export function h(tag, props = {}, ...kids) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'style') el.style.cssText = v;
+    else if (k === 'value') el.value = v;                     // as an attribute it would do nothing on a textarea
     else if (k in el && k !== 'list' && k !== 'form' && typeof v !== 'string') el[k] = v;
     else el.setAttribute(k === 'className' ? 'class' : k, v === true ? '' : v);
   }
@@ -18,11 +19,11 @@ export function h(tag, props = {}, ...kids) {
 }
 
 const PROJECTS = [
-  { id: 'lookahead', name: 'Lookahead', about: 'Smart cube trainer', url: '/lookahead/', color: '#5cc8ff', shape: 'cube', act: 1.5,
+  { id: 'lookahead', name: 'Lookahead', about: 'Smart cube trainer', url: '/lookahead/', color: '#5cc8ff', act: 1.5,
     scene: make({ shape: SHAPE.cube, pal: ['#5cc8ff', '#ffffff', '#8a7bff', '#2f6bff', '#5cf0e0'], tilt: 0.52, melt: 0.008, trails: 0.15, spin: 0.22 }) },
-  { id: 'openfile', name: 'Openfile', about: 'Chess opening trainer', url: 'https://github.com/lukenapier/openfile-chess-trainer', color: '#8dff6a', shape: 'chess piece', act: 1.9,
+  { id: 'openfile', name: 'Openfile', about: 'Chess opening trainer', url: 'https://github.com/lukenapier/openfile-chess-trainer', color: '#8dff6a', act: 1.9,
     scene: make({ shape: SHAPE.chess, pal: ['#2fe08a', '#d9ff8a', '#fff0c0', '#9a6bff', '#3c7dff'], tilt: 0.2, melt: 0.008, trails: 0.2, spin: 0.35 }) },
-  { id: 'wheelbite', name: 'Wheelbite', about: 'Electric longboard builder', url: '/wheelbite/', color: '#ff8b38', shape: 'longboard', act: 1.5,
+  { id: 'wheelbite', name: 'Wheelbite', about: 'Electric longboard builder', url: '/wheelbite/', color: '#ff8b38', act: 1.5,
     scene: make({ shape: SHAPE.board, pal: ['#ff8b38', '#ffd08a', '#ff3d7f', '#a873ff', '#ff6a1a'], tilt: 0.5, melt: 0.008, trails: 0.25, faces: true, yaw: 0.55, sway: 0.35 }) },
 ];
 
@@ -31,8 +32,8 @@ const wide = () => innerWidth / innerHeight > 1.15;
 const SPOTS = {
   home: () => (wide() ? [[-0.72, 0.36, 0.2], [-0.72, -0.4, 0.2]] : [[-0.5, 0.72, 0.13], [0.5, -0.7, 0.13]]),
   projects: () => (wide() ? [[-0.74, 0.52, 0.15], [-0.8, -0.02, 0.15], [-0.74, -0.56, 0.15]] : [[-0.64, 0.74, 0.1], [0, 0.78, 0.1], [0.64, 0.74, 0.1]]),
-  personal: () => (wide() ? [[-0.7, 0.56, 0.15], [-0.8, 0.02, 0.15], [-0.7, -0.52, 0.15], [0.7, 0.56, 0.15], [0.8, 0.02, 0.15], [0.7, -0.52, 0.15]]
-    : [[-0.64, 0.68, 0.09], [0, 0.74, 0.09], [0.64, 0.68, 0.09], [-0.64, -0.42, 0.09], [0, -0.5, 0.09], [0.64, -0.42, 0.09]]),
+  personal: () => (wide() ? [[-0.68, 0.62, 0.14], [-0.82, 0.08, 0.14], [-0.68, -0.48, 0.14], [0.68, 0.62, 0.14], [0.82, 0.08, 0.14], [0.68, -0.48, 0.14], [0, 0.74, 0.11]]
+    : [[-0.64, 0.7, 0.085], [0, 0.76, 0.085], [0.64, 0.7, 0.085], [-0.7, -0.36, 0.085], [-0.25, -0.5, 0.085], [0.25, -0.5, 0.085], [0.7, -0.36, 0.085]]),
 };
 
 /* ---------- galaxies and their names ---------- */
@@ -101,8 +102,7 @@ function projects(id) {
         click: () => (x === p ? launch(p) : location.replace('#/projects/' + x.id)), hold: () => jump(x.url),
       })));
       trail(['lucashole', '#/'], ['projects']); empty();
-      foot(h('a', { class: 'open', href: p.url, style: `--c:${p.color}`, onclick: (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); launch(p); } } }, h('b', {}, `Open ${p.name}`), h('span', {}, p.about)),
-        h('p', { class: 'hint' }, matchMedia('(pointer: coarse)').matches ? `Tap the ${p.shape} to go in. Hold to skip the show.` : `Click the ${p.shape} to go in. Right-click to skip the show.`));
+      foot(h('a', { class: 'open', href: p.url, style: `--c:${p.color}`, onclick: (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); launch(p); } } }, `Open ${p.name}`));
     },
   };
 }
@@ -140,7 +140,7 @@ export const ui = { setGalaxies, trail, foot };
 addEventListener('hashchange', go);
 addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; sky.calm(); document.body.classList.remove('diving', 'gone'); } });   // came back with the back button
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || here?.group === 'home' || !$('panel').hidden) return;
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]') || here?.group === 'home' || !$('panel').hidden) return;
   const up = [...$('trail').querySelectorAll('a')].at(-1); if (up && !e.target.closest('input, textarea')) location.hash = up.hash;
 });
 // The shape sits behind the page, so scrolling over it still scrolls the page.
