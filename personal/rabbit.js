@@ -54,6 +54,7 @@ export function roomPage(src, id, { actions } = {}) {
   return { group: 'room:' + id, level: 3 + first.depth, scene: tunnel(first.e, first.depth), dim: 0.75, title: nameOf(first.e), nextRoom: next,
     show() {
       ui.setGalaxies(null); steps(...src.home, ...(first.up ? [[nameOf(first.root.e).slice(0, 30), src.room(first.root.e.id)]] : []), [first.up ? down(first.depth) : nameOf(first.e).slice(0, 30)]);
+      if (src.own) ui.dock?.({ section: 'rabbit', to: `${P}/new/rabbit/${id}`, label: 'Dig deeper here' });
       ui.foot(h('nav', { class: 'bar', 'aria-label': 'Around this hole' }, first.up ? h('a', { href: src.room(first.up.e.id) }, 'Back up') : null,
         next ? h('a', { class: 'write', href: src.room(next.e.id) }, next.up === first ? 'Fall deeper' : 'Next tunnel') : first.up && h('a', { class: 'write', href: src.room(first.root.e.id) }, 'Back to the surface'), h('a', { href: src.web(first.root.e.id) }, 'The web')));
       draw(); fading(0.75, 0.3); if (src.own) off = store.onChange(draw); document.addEventListener('keydown', keys);
@@ -67,7 +68,7 @@ const tint = (d) => TINT[Math.min(d, TINT.length - 1)];
 export function webPage(src, focus) {
   let stop = () => {};
   return { group: src.own || src.keep ? 'sec:rabbit' : 'shared:web', level: 2, still: true, scene: sectionScene('rabbit'), dim: 0.05, title: 'The web', show() {
-    ui.setGalaxies(null); steps(...src.home, ['the web']); ui.foot(focus ? h('nav', { class: 'bar' }, h('a', { class: 'write', href: src.room(focus) }, 'Fall in')) : '');
+    ui.setGalaxies(null); if (src.own) ui.dock?.({ section: 'rabbit' }); steps(...src.home, ['the web']); ui.foot(focus ? h('nav', { class: 'bar' }, h('a', { class: 'write', href: src.room(focus) }, 'Fall in')) : '');
     const w = warren(src.list); if (!w.roots.length) return fill('page', h('div', { class: 'sky' }), h('p', { class: 'none' }, 'No rabbit holes yet. ', h('a', { href: `${P}/new/rabbit` }, 'Open the first one')));
     const c = h('canvas', { class: 'stars', tabindex: '0', role: 'img', 'aria-label': `${w.roots.length} rabbit holes with ${w.rooms.size} rooms. Each ring out from the middle is one step deeper. The Rabbit holes page lists them.` });
     const button = (t, name, f) => h('button', { type: 'button', 'aria-label': name, onclick: f }, t), view = {};

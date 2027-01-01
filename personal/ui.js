@@ -1,6 +1,6 @@
 // Pieces every private page is made of: rows, writing, pictures and the bar at the bottom.
 import { sky } from '../sky.js';
-import { h, ui } from '../universe.js';
+import { h, ui, phone } from '../universe.js';
 import * as store from './store.js';
 import { blank, sectionOf, tagsOf, nameOf, findByName, blocks, plain, today, isVerse } from './text.js';
 import { whenText } from './places.js';
@@ -30,7 +30,8 @@ export function paintBar() {
 export function bar(at, section = 'journal', { to, label } = {}) {
   paintBar();
   const link = (id, name) => h('a', { href: `${P}/${id}`, 'aria-current': at === id ? 'page' : undefined }, name);
-  ui.foot(h('nav', { class: 'bar', 'aria-label': 'Personal' }, link('search', 'Search'), h('a', { class: 'write', href: to || `${P}/new/${section}` }, label || { photos: 'Add photos', palabras: 'Add a word', travel: 'New trip', rabbit: 'New hole', chess: 'New game' }[section] || 'Write'), link('stars', 'Constellation')), statusEl);
+  ui.dock?.({ at, section, to, label });
+  ui.foot(h('nav', { class: 'bar main', 'aria-label': 'Personal' }, link('search', 'Search'), h('a', { class: 'write', href: to || `${P}/new/${section}` }, label || { photos: 'Add photos', palabras: 'Add a word', travel: 'New trip', rabbit: 'New hole', chess: 'New game' }[section] || 'Write'), link('stars', 'Constellation')), statusEl);
 }
 
 /* ---------- lists ---------- */
@@ -46,8 +47,10 @@ export function row(e) {
   return h('li', {}, h('a', { class: 'row', href: `${P}/e/${e.id}` }, pic ? h('span', { class: 'pic' }, thumb(pic)) : sigil(e), h('span', { class: 'what' }, h('b', { lang: e.section === 'palabras' ? 'es' : undefined }, nameOf(e)), lead && h('span', {}, lead), h('small', {}, [dateOf(e), e.place?.name !== nameOf(e) && e.place?.name, tagsOf(e).slice(0, 4).map((t) => '#' + t).join(' '), store.isWaiting(e.id) && 'not uploaded yet'].filter(Boolean).join(' · ')))));
 }
 export const rows = (list) => h('ol', { class: 'rows' }, list.map(row));
-// The shape fades back as you scroll into the words.
-export function fading(top, bottom) { const f = () => sky.dim(top + (bottom - top) * Math.min(1, room.scrollTop / (innerHeight * 0.35))); room.onscroll = f; f(); }
+// The shape fades back as you scroll into the words. On a phone it is a small thing at the top that scrolls away with the page.
+export function fading(top, bottom, { head = room.classList.contains('list') } = {}) {
+  const small = phone.matches && head, reach = small ? 150 : innerHeight * 0.35, f = () => { sky.dim(top + (bottom - top) * Math.min(1, room.scrollTop / reach)); if (small) sky.head(1 - 2 * (118 - room.scrollTop) / innerHeight); }; room.classList.toggle('small-sky', small); room.onscroll = f; f();
+}
 export const unfade = () => { room.onscroll = null; };
 
 /* ---------- reading ---------- */

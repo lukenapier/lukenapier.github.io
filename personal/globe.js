@@ -6,7 +6,7 @@ import * as store from './store.js';
 import * as cities from './cities.js';
 import { nameOf, tripOf, tripsOf, momentsOf, connected, isPhoto, isId } from './text.js';
 import { world } from './looks.js';
-import { P, calm, fill, steps, thumb, dateOf } from './ui.js';
+import { P, room, calm, fill, steps, thumb, dateOf } from './ui.js';
 import { incoming } from './photos.js';
 import { startWith, frame } from './travel.js';
 import { allPlaces, placeAt, placed, route, tuck, newKey } from './places.js';
@@ -105,7 +105,7 @@ export function globePage(mode = '', id = '', key = '') {
   const draft = mode === 'pin' && isId(id) ? store.draft(id) || store.entry(id) : null, fix = mode === 'place' ? placeAt(store.entry(id), key) : null, start = mode === 'at' || fix ? store.entry(id) : null; let stop = () => {};
   if ((mode === 'pin' && !draft) || (mode === 'place' && !fix)) return { redirect: `${P}/globe` };
   return { group: 'sec:travel', level: 2, still: true, scene: world(), dim: 1, title: 'The globe', show() {
-    ui.setGalaxies(null); ui.foot(); steps(['personal', P], ['travel', `${P}/travel`], ...(start ? [[nameOf(start).slice(0, 24), `${P}/e/${id}`]] : []), [draft || fix ? 'pick a spot' : 'globe']);
+    ui.setGalaxies(null); ui.foot(); if (!draft && !fix) ui.dock?.({ section: 'travel' }); steps(['personal', P], ['travel', `${P}/travel`], ...(start ? [[nameOf(start).slice(0, 24), `${P}/e/${id}`]] : []), [draft || fix ? 'pick a spot' : 'globe']);
     if (!sky.ok) return fill('page', h('p', { class: 'none' }, 'This browser cannot draw the globe. You can still pick places by name when you write.'));
     lightUp(); stop = explore({ draft, start, fix });
   }, leave() { stop(); } };
@@ -225,6 +225,12 @@ function explore({ draft, start, fix }) {
   box.addEventListener('input', offer); box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const l = offer(); if (l[0]) visit(l[0]); } });
   const b = (t, label, f) => h('button', { type: 'button', 'aria-label': label, onclick: f }, t), resize = () => touch();
   fill('whole globe', c, h('div', { class: 'seek' }, box, found), h('div', { class: 'zoom' }, b('+', 'Closer', () => go(cam.lat, cam.lon, cam.zoom * 2.5)), b('−', 'Further', () => go(cam.lat, cam.lon, cam.zoom / 2.5)), b('All', 'Whole world', () => go(cam.lat * 0.5, cam.lon, 1))), (draft || fix) && h('p', { class: 'say' }, fix ? `Where is ${fix.name}? Press the spot.` : 'Press the exact spot.'), card);
+  // On a phone: your trips, in a drawer. Each one flies you there.
+  const trips = tripsOf(store.entries()).sort((a, b2) => b2.date.localeCompare(a.date)).map((t) => [t, frame([...route(t), ...[t, ...momentsOf(store.entries(), t.id)].map((e) => e.place).filter(placed)])]).filter((x) => x[1]), drawer = h('section', { class: 'drawer', 'aria-label': 'Your trips' });
+  const slide = (open) => { drawer.classList.toggle('open', open); drawer.firstChild.setAttribute('aria-expanded', String(open)); };
+  drawer.append(h('button', { type: 'button', class: 'pull', 'aria-expanded': 'false', onclick: () => slide(!drawer.classList.contains('open')) }, 'Your trips'), h('ol', {}, trips.map(([t, f]) => h('li', {}, h('button', { type: 'button', onclick: () => { slide(false); go(f[0], f[1], Math.max(1.2, f[2] * 1.3)); } }, h('b', {}, nameOf(t)), h('small', {}, dateOf(t))), h('a', { href: `${P}/e/${t.id}`, 'aria-label': `Open ${nameOf(t)}` }, 'Open'))))); let grab = 0;
+  drawer.addEventListener('touchstart', (ev) => { grab = ev.touches[0].clientY; }, { passive: true }); drawer.addEventListener('touchend', (ev) => { const d = ev.changedTouches[0].clientY - grab; if (d < -40) slide(true); else if (d > 40 && drawer.lastChild.scrollTop <= 0) slide(false); }, { passive: true });
+  if (trips.length && !draft && !fix) room.append(drawer);
   cities.load().then((x) => { book = x; const wait = () => { if (!lights) return setTimeout(wait, 200); const n = lights.length / 3, bins = Array.from({ length: 95 }, () => []); unit = new Float32Array(n * 3); for (let i = 0; i < n; i++) { unit.set(dir(lights[i * 3], lights[i * 3 + 1]), i * 3); bins[Math.max(0, Math.min(94, lights[i * 3 + 2]))].push(i); } order = bins.reverse().flat(); tagAt = 0; touch(); }; wait(); }, (e) => { show(h('p', {}, 'The names of places did not load. The globe still works.')); console.warn(e); });
   load(); off = store.onChange(load); addEventListener('resize', resize);
   const whole = start && !fix && start.places ? frame(route(start)) : null, aim = draft?.place || (placed(fix) ? fix : null) || (whole ? { lat: whole[0], lon: whole[1] } : start?.place); if (Number.isFinite(aim?.lat)) { const trip = start && !draft && !fix ? [start, ...momentsOf(store.entries(), start.id), ...route(start).map((place) => ({ place }))].filter((e) => Number.isFinite(e.place?.lat)) : [], far = Math.max(0, ...trip.map((e) => km(e.place.lat, e.place.lon, aim.lat, aim.lon))); go(aim.lat, aim.lon, far > 5 ? Math.max(1.2, Math.min(200, 3200 / far)) : 40); if (draft) mark = aim; } else go(cam.lat, cam.lon, 1.25);

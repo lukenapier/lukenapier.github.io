@@ -9,6 +9,8 @@
   - Chess games keep their moves, side lines and notes as standard PGN. Importing asks lichess.org; replaying and analysing do not.
   - Photos are entries of their own with names, tags and `albums`. Anything joins to anything through `links` (ids, counted from both sides) or `[[names]]`. A travel moment names its `trip`; a room in a rabbit hole names the one above it in `up`.
   - A trip keeps its `places` in its header, each with its own `spots`, pins and photo ids; a moment says which one it was `at`. `when` is there only if the day is not known ("2014"). `personal/places.js` reads pasted lists, and `cities.js` matches names even when misspelled.
+  - `phone.css` and `personal/phone.js` are what small screens get on top of the same pages: the bottom bar, quick adding, swipes and full-screen photos. Above 720px wide nothing there shows.
+  - `app.webmanifest` and `icons/` let it live on a home screen. An iPhone keeps an icon's storage apart from Safari's, so Settings makes that icon from the pairing address.
   - `sw.js` keeps an offline copy on devices where the private part is set up. A new file the page needs must be added to its list.
 - `/wheelbite/`: the electric longboard builder. See its own README.
 

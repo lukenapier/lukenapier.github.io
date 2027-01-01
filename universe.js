@@ -27,6 +27,7 @@ const PROJECTS = [
     scene: make({ shape: SHAPE.board, pal: ['#ff8b38', '#ffd08a', '#ff3d7f', '#a873ff', '#ff6a1a'], tilt: 0.5, melt: 0.008, trails: 0.25, faces: true, yaw: 0.55, sway: 0.35 }) },
 ];
 
+export const phone = matchMedia('(max-width: 720px)');
 const wide = () => innerWidth / innerHeight > 1.15;
 // Positions run from -1 to 1 across and up the screen. size is in half screen heights.
 const SPOTS = {
@@ -102,7 +103,7 @@ function projects(id) {
         click: () => (x === p ? launch(p) : location.replace('#/projects/' + x.id)), hold: () => jump(x.url),
       })));
       trail(['lucashole', '#/'], ['projects']); empty();
-      foot(h('a', { class: 'open', href: p.url, style: `--c:${p.color}`, onclick: (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); launch(p); } } }, `Open ${p.name}`));
+      foot(h('a', { class: 'homeward', href: '#/' }, 'Home'), h('a', { class: 'open', href: p.url, style: `--c:${p.color}`, onclick: (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); launch(p); } } }, `Open ${p.name}`));
     },
   };
 }
@@ -121,21 +122,37 @@ export async function go() {
     if (next.redirect) return location.replace(next.redirect);
   } else next = home();
 
-  const from = here; here = next;
+  const from = here; here = next; manifest(parts[0] === 'pair');
+  const beside = phone.matches && from && from.level === next.level && from.group.startsWith('sec:') && next.group.startsWith('sec:');      // swiping between sections should not feel like a journey
   const show = () => {
     document.body.classList.remove('diving', 'gone'); document.body.dataset.place = next.group.split(':')[0];
     document.title = next.title === 'lucashole' ? next.title : `${next.title} · lucashole`;
     $('edit').hidden = next.group !== 'home' || !sky.ok;
-    from?.leave?.(); $('room').scrollTop = 0;
+    from?.leave?.(); $('room').scrollTop = 0; document.body.classList.remove('docked', 'stripped'); sky.head(null);
     sky.pulse(0); sky.pins(next.pins || []); sky.open(next.open ?? true); sky.dim(next.dim ?? 1); sky.tap(next.tap || null);
     next.show();
     if (from) ($('room').querySelector('[autofocus]') || (next.group === 'home' || next.group === 'projects' ? null : $('room')))?.focus({ preventScroll: true });
   };
-  if (!from || from.group === next.group || next.still) { sky.morph(next.scene); show(); return; }
+  if (!from || from.group === next.group || next.still || beside) { sky.morph(next.scene); show(); return; }
   document.body.classList.add('diving');
   sky.dive(next.scene, { back: next.level < from.level, swap: () => { if (here === next) show(); } });
 }
-export const ui = { setGalaxies, trail, foot };
+export const ui = { setGalaxies, trail, foot, dock: null };
+
+// The app card for home screens. The page that carries a phone's key leaves it out, so that icon opens that very page.
+function manifest(off) {
+  const has = document.querySelector('link[rel=manifest]'); if (off) has?.remove(); else if (!has) document.head.append(h('link', { rel: 'manifest', href: '/app.webmanifest' }));
+}
+// Where the page ends when a keyboard is up, for browsers that lay it on top.
+const keys = () => { const v = visualViewport; document.documentElement.style.setProperty('--kb', `${v && v.scale === 1 ? Math.max(0, Math.round(innerHeight - v.height - v.offsetTop)) : 0}px`); };
+visualViewport?.addEventListener('resize', keys); visualViewport?.addEventListener('scroll', keys);
+// Sideways over the shape goes from project to project.
+let down = null; $('sky').addEventListener('pointerdown', (e) => { down = e.pointerType === 'touch' && e.isPrimary ? [e.clientX, e.clientY, e.timeStamp] : null; });
+$('sky').addEventListener('pointerup', (e) => {
+  if (!down || here?.group !== 'projects') return; const dx = e.clientX - down[0], quick = e.timeStamp - down[2] < 700; if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(e.clientY - down[1])) return;
+  const at = PROJECTS.findIndex((p) => p.scene === here.scene), next = PROJECTS[at + (dx < 0 ? 1 : -1)]; if (next) location.replace('#/projects/' + next.id);
+});
+$('room').addEventListener('scroll', () => sky.rest(), { passive: true, capture: true }); document.addEventListener('input', () => sky.rest(900));
 
 addEventListener('hashchange', go);
 addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; sky.calm(); document.body.classList.remove('diving', 'gone'); } });   // came back with the back button

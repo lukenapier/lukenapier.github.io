@@ -6,11 +6,17 @@
   <title>lucashole</title>
   <meta name="description" content="Things lucashole built: a smart cube trainer, a chess opening trainer and an electric longboard builder.">
   <meta name="theme-color" content="#020104">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="lucashole">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://lichess.org; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://lichess.org; form-action 'none'; base-uri 'none'">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%23020104'/%3E%3Ccircle cx='8' cy='8' r='4.500' fill='none' stroke='%23ff2fb3' stroke-width='1.500'/%3E%3Ccircle cx='8' cy='8' r='1.500' fill='%2322f0c0'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="personal/chess.css">
+  <link rel="stylesheet" href="phone.css">
 </head>
 <body>
   <canvas id="sky" aria-hidden="true"></canvas>
@@ -29,7 +35,9 @@
     </form>
   </div>
 
+  <nav id="strip" aria-label="Sections"></nav>
   <footer id="foot"><h1>lucashole</h1></footer>
+  <nav id="dock" aria-label="Main"></nav>
   <noscript><p class="plain"><a href="/lookahead/">Lookahead</a> <a href="https://github.com/lukenapier/openfile-chess-trainer">Openfile</a> <a href="/wheelbite/">Wheelbite</a></p></noscript>
   <script type="module" src="universe.js"></script>
 </body>

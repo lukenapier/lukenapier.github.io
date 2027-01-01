@@ -502,8 +502,8 @@ const now = () => scene || { ...set, pal: PALETTES[set.palette].stops, cycles: P
 const config = () => { const s = now(); return [s.shape, s.folds, s.twist, s.mirrors]; };
 export const make = (o) => { const base = SHAPES[o.shape] || { folds: 6, twist: 1, melt: 0.02, mirrors: 1, tilt: 0.3 }, p = PALETTES[o.palette ?? 0]; return { trails: 0.35, speed: 1, faces: base.faces, folds: base.folds, twist: base.twist, melt: base.melt, mirrors: base.mirrors, tilt: base.tilt, pal: p.stops, cycles: p.cycles, sway: 0.45, yaw: 0, ...o }; };
 
-const view = { yaw: 0.4, pitch: 0, vy: 0, tilt: SHAPES[set.shape].tilt, melt: set.melt, shift: 0, mouse: [0, 0], push: 0, pushGoal: 0, tint: [1, 1, 1, 0], tintGoal: 0, pal: PALETTES[set.palette].stops.map(rgb), turn: 0, act: 0, pulse: 0, pulseGoal: 0, open: 1, openGoal: 1, dim: 1, dimGoal: 1, zoom: 1, zoomGoal: 1, aim: null };
-let pilot = null, layer = null, been = null;
+const view = { yaw: 0.4, pitch: 0, vy: 0, tilt: SHAPES[set.shape].tilt, melt: set.melt, shift: 0, mouse: [0, 0], push: 0, pushGoal: 0, tint: [1, 1, 1, 0], tintGoal: 0, pal: PALETTES[set.palette].stops.map(rgb), turn: 0, act: 0, pulse: 0, pulseGoal: 0, open: 1, openGoal: 1, dim: 1, dimGoal: 1, zoom: 1, zoomGoal: 1, aim: null, seat: 0, seatGoal: 0, small: 1, smallGoal: 1 };
+let pilot = null, layer = null, been = null, resting = 0;
 let galaxies = [], pins = [], trip = null, acting = null, onTap = null;
 let from = config(), to = config(), mix = 1, time = 20;
 
@@ -597,7 +597,7 @@ canvas.addEventListener('pointerleave', () => { view.pushGoal = 0; });
 
 /* ---------- what other files can do ---------- */
 
-const OUT = 0.95, IN = 1.5;
+const phone = matchMedia('(max-width: 720px)'), OUT = phone.matches ? 0.5 : 0.95, IN = phone.matches ? 1.1 : 1.5;     // a phone gets there sooner
 function wear(next) { scene = next; view.tintGoal = 0; view.aim = null; view.zoomGoal = 1; }
 function arrive() {
   trip.swapped = true; trip.t = 0; wear(trip.next); from = to = config(); mix = 1;
@@ -631,6 +631,10 @@ export const sky = {
   // While someone is steering the globe by hand, they say where the camera is on every frame.
   steer(fn) { pilot = fn; if (fn) view.aim = null; wake(); },
   layer(fn) { layer = fn; wake(); },
+  // On a phone the shape can sit small at the top of a page. y: how high, from 0 in the middle to 1 at the top edge. null puts it back.
+  head(y) { view.seatGoal = y === null ? 0 : y; view.smallGoal = y === null ? 1 : 0.4; wake(); },
+  // Draw less for a moment, while someone scrolls or types.
+  rest(ms = 350) { resting = ms ? Math.max(resting, performance.now() + ms) : 0; },
   camera: () => ({ yaw: view.yaw, pitch: view.pitch + view.tilt, zoom: view.zoom }),
   wake() { wake(); },
   tap(fn) { onTap = fn; },
@@ -643,8 +647,8 @@ let wake = () => {};
 if (gl) start(); else $('edit').hidden = true;   // no WebGL2: a quiet black page that still links out
 
 function start() {
-  const MAX = innerWidth < 700 ? 110000 : 220000;
-  let count = MAX, R, frame = 0, last = 0, slow = 0, seen = 0;
+  const MAX = phone.matches ? 72000 : 220000;
+  let count = MAX, lean = 1, R, frame = 0, last = 0, slow = 0, seen = 0;
 
   function program(vs, fs) {
     const p = gl.createProgram();
@@ -692,7 +696,7 @@ function start() {
   function size() {
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     if (!cw || !ch) return;
-    const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4.2e6 / (cw * ch)));   // keep 4K screens smooth
+    const dpr = Math.min(devicePixelRatio || 1, phone.matches ? 1.6 : 2, Math.sqrt(4.2e6 / (cw * ch)));   // keep 4K screens smooth
     const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
     if (w === R.w && h === R.h) return;
     for (const t of [R.scene, R.a, R.b, R.wa, R.wb]) if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
@@ -730,9 +734,11 @@ function start() {
     view.turn += dt * (0.85 + 6 * Math.sin(Math.PI * view.act)) * s.speed;
     mix = Math.min(1, mix + dt / 2.6);
     view.yaw += view.vy; view.vy *= Math.exp(-dt * 3);
-    let lift = 0.12;
+    view.small += (view.smallGoal - view.small) * ease(4); view.seat += (view.seatGoal - view.seat) * ease(Math.abs(view.seatGoal - view.seat) < 0.5 ? 14 : 4);
+    const fit = Math.min(1, Math.max(0.62, R.w / R.h * 1.25)); let lift = 0.12 + view.seat * 4.6 / (2.05 * fit);
     if (pilot) { const c = pilot(dt); view.yaw = c.yaw; view.pitch = c.pitch - view.tilt; view.zoom = c.zoom; lift = 0; view.vy = 0; }
-    else { view.zoom *= (view.zoomGoal / view.zoom) ** ease(1.8); lift /= view.zoom; }
+    else { view.zoom *= (view.zoomGoal / view.zoom) ** ease(1.8); lift /= view.zoom * view.small; }
+    const close = pilot ? view.zoom : view.zoom * view.small, drawn = Math.round(count * lean);
     if (pilot) { /* someone is steering */ }
     else if (view.aim) { const off = view.aim.yaw - view.yaw; view.yaw += (off - Math.round(off / 6.2832) * 6.2832) * ease(2); view.pitch += (view.aim.pitch - view.pitch) * ease(2); }
     else if (s.faces) {
@@ -768,19 +774,19 @@ function start() {
     // Same overall brightness whatever the screen size or particle count.
     const area = R.w * R.h / (R.dpr * R.dpr);
     f(u.uPoint, Math.min(1.7, Math.max(1.05, Math.sqrt(area) / 700)));
-    const thin = s.shape === SHAPE.globe ? Math.max(0, 1 - Math.log(Math.max(1, view.zoom)) / 1.9) : 1;     // close up, the map takes over from the particles
-    f(u.uZoom, view.zoom); f(u.uLift, lift); f(u.uWakeOn, R.wa && dt ? 1 : 0); if (R.wa) bind(3, R.wa.tex, u.uWake);
-    f(u.uGain, thin * hush * view.dim * 0.42 * Math.min(2.2, (220000 / count) * Math.min(1.3, area / 1.1e6 + 0.2)));
+    const thin = s.shape === SHAPE.globe ? Math.max(0, 1 - Math.log(Math.max(1, close)) / 1.9) : 1;     // close up, the map takes over from the particles
+    f(u.uZoom, close); f(u.uLift, lift); f(u.uWakeOn, R.wa && dt ? 1 : 0); if (R.wa) bind(3, R.wa.tex, u.uWake);
+    f(u.uGain, thin * hush * view.dim * 0.42 * Math.min(phone.matches ? 3.4 : 2.2, (220000 / drawn) * Math.min(1.3, area / 1.1e6 + 0.2)));
     gl.uniform4fv(u.uFrom, from); gl.uniform4fv(u.uTo, to);
     gl.uniform2f(u.uRot, view.yaw, view.tilt + view.pitch); gl.uniform2fv(u.uMouse, view.mouse);
     gl.uniform3fv(u.uPal, view.pal.flat()); gl.uniform4fv(u.uTint, view.tint);
     f(u.uCam, cam); f(u.uSuck, suck); f(u.uSwirl, swirl); f(u.uPulse, view.pulse); f(u.uOpen, view.open); f(u.uTurn, view.turn); f(u.uAct, view.act); f(u.uPinN, pins.length);
     if (pins.length) gl.uniform4fv(u.uPins, pins.flatMap((p) => [p.lat * Math.PI / 180, p.lon * Math.PI / 180, p.dream ? 1 : 0, 0]));
     bind(2, R.land, u.uLand);
-    if (thin > 0) gl.drawArrays(gl.POINTS, 0, count);
+    if (thin > 0) gl.drawArrays(gl.POINTS, 0, drawn);
     if (layer && s.shape === SHAPE.globe) {
       const show = (from[0] === SHAPE.globe || mix >= 1 ? 1 : mix * mix) * (trip ? (1 - gather) ** 2 * (trip.swapped ? 1 : 0.6) : 1);
-      layer(gl, { yaw: view.yaw, pitch: view.tilt + view.pitch, zoom: view.zoom, lift, fit: Math.min(1, Math.max(0.62, aspect * 1.25)), aspect, dpr: R.dpr, time, gain: show * (0.35 + 0.65 * view.dim), cam }, R);
+      layer(gl, { yaw: view.yaw, pitch: view.tilt + view.pitch, zoom: close, lift, fit, aspect, dpr: R.dpr, time, gain: show * (0.35 + 0.65 * view.dim), cam }, R);
     }
 
     if (galaxies.length) {
@@ -809,9 +815,11 @@ function start() {
   }
 
   function tick(now) {
-    const ms = now - last; last = now;
+    const ms = now - last, busy = phone.matches && now < resting, quiet = phone.matches && !pilot && !trip && mix >= 1 && view.dim < 0.45 && view.dimGoal < 0.45;
+    if ((busy || quiet) && ms < 30) { frame = requestAnimationFrame(tick); return; }      // half the frames are plenty behind words
+    last = now; lean += ((busy ? 0.55 : 1) - lean) * Math.min(1, ms / 220);
     // Drop particles on machines that can't keep up.
-    if (++seen > 40 && ms < 250) { slow = slow * 0.95 + ms * 0.05; if (slow > 26 && count > 40000) { count = Math.round(count * 0.8); seen = 0; slow = 0; } }
+    if (!busy && !quiet && ++seen > 40 && ms < 250) { slow = slow * 0.95 + ms * 0.05; if (slow > 26 && count > 40000) { count = Math.round(count * 0.8); seen = 0; slow = 0; } }
     draw(Math.min(0.05, ms / 1000));
     frame = requestAnimationFrame(tick);
   }
@@ -819,7 +827,7 @@ function start() {
   // Reduced motion: hold still, but answer when someone changes something.
   function settle() {
     frame = 0; mix = 1;
-    const s = now(); to = config(); view.open = view.openGoal; view.dim = view.dimGoal; view.pulse = 0; view.zoom = view.zoomGoal; if (view.aim) { view.yaw = view.aim.yaw; view.pitch = view.aim.pitch; } if (s.lock) view.pitch = 0;
+    const s = now(); to = config(); view.open = view.openGoal; view.dim = view.dimGoal; view.seat = view.seatGoal; view.small = view.smallGoal; view.pulse = 0; view.zoom = view.zoomGoal; if (view.aim) { view.yaw = view.aim.yaw; view.pitch = view.aim.pitch; } if (s.lock) view.pitch = 0;
     view.tilt = s.tilt; if (s.faces && !pointers.size) view.yaw = s.yaw + (s.lock ? 0 : 0.2); if (!s.cycles) view.shift = 0; view.melt = s.melt; view.vy = 0; view.push = 0; view.tint[3] = view.tintGoal; view.pal = s.pal.map(rgb);
     draw(0);
   }

@@ -6,8 +6,9 @@ import { SECTIONS, sectionOf, blank, tagsOf, nameOf, linksOf, findByName, connec
 import { sectionScene, eye, lookOf, mark, world, tunnel } from './looks.js';
 import * as cities from './cities.js';
 import { room, P, calm, fill, day, svg, sigil, said, steps, paintBar, bar, tagLink, thumb, row, rows, fading, unfade, article } from './ui.js';
+import './phone.js';
 import { photosPage, trayPage, around, split, addPhotos } from './photos.js';
-import { travelPage, tripPage, newTripPage, listPage, exampleTrip, examplePage, whenPicker, sharedTrip } from './travel.js';
+import { travelPage, tripPage, newTripPage, listPage, exampleTrip, examplePage, journeyPage, whenPicker, sharedTrip } from './travel.js';
 import { allPlaces, placeAt } from './places.js';
 import { globePage, lightUp, MAP } from './globe.js';
 import { holesPage, roomPage, webPage, sharedHole, sourceOf, mine } from './rabbit.js';
@@ -19,6 +20,7 @@ export async function plan([top, a, b, c, d]) {
   if (top === 's') return sharedPage(a, b, c);
   let open = false, trouble = null;
   try { open = await store.resume(); } catch (e) { trouble = e; }
+  if (top === 'pair' && open && (b !== 'add' || app()) && a === await store.pairCode()) return { redirect: P };      // the home screen icon of a phone that is already open
   if (top === 'pair') return gate({ code: a, group: 'personal' });
   if (!open) return gate({ trouble, vault: !trouble && await store.hasVault().catch((e) => { trouble = e; return false; }), deep: !!a });
   ready();
@@ -32,6 +34,7 @@ export async function plan([top, a, b, c, d]) {
   if (a === 'new' && b === 'photos') return { redirect: `${P}/photos/add` };
   if (a === 'chess' || (a === 'new' && b === 'chess') || (a === 'e' && store.entry(b)?.section === 'chess')) { const m = await import('./chess.js'); return a === 'e' ? m.gamePage(b, { actions, connections }) : a === 'new' || b === 'new' ? m.newGamePage() : m.chessPage(); }
   if (a === 'travel') return b === 'list' ? listPage() : travelPage();
+  if (a === 'journey') return store.entry(b)?.places || exampleTrip(b) ? journeyPage(b, c, { photosOf: store.shownPhotos }) : { redirect: `${P}/travel` };
   if (a === 'globe') return globePage(b, c, d);
   if (a === 'rabbit') return holesPage();
   if (a === 'hole') return roomPage(sourceOf(b), b, { actions });
@@ -183,7 +186,7 @@ function entryPage(id) {
   };
   const s = sectionOf(first?.section), there = trip || first?.section === 'travel', spot = first && spotOf(store.entries(), first), where = first && whereOf(store.entries(), first);
   return { group: 'sec:' + s.id, level: 2, still: true, scene: there ? world() : lookOf(first || { id }), title: first ? nameOf(first) : 'Not found', pins: there && where ? [where] : [],
-    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase(), `${P}/${s.id}`], ...(trip ? [[nameOf(trip).slice(0, 30), `${P}/e/${trip.id}`]] : []), ...(spot ? [[spot.name.slice(0, 24), `${P}/e/${trip.id}/${spot.key}`]] : [])); if (trip) bar('', 'travel', { to: `${P}/new/travel/${trip.id}${spot ? '/' + spot.key : ''}`, label: 'Add a moment' }); else bar('', s.id); if (there) { lightUp(); if (Number.isFinite(where?.lat)) sky.face(where.lat, where.lon, { zoom: 5, hold: true }); } draw(); fading(there ? 0.9 : 0.5, 0.16); off = store.onChange(draw); }, leave() { off?.(); unfade(); } };
+    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase(), `${P}/${s.id}`], ...(trip ? [[nameOf(trip).slice(0, 30), `${P}/e/${trip.id}`]] : []), ...(spot ? [[spot.name.slice(0, 24), `${P}/e/${trip.id}/${spot.key}`]] : [])); if (trip) bar('', 'travel', { to: `${P}/new/travel/${trip.id}${spot ? '/' + spot.key : ''}`, label: 'Add a moment' }); else bar('', s.id); if (there) { lightUp(); if (Number.isFinite(where?.lat)) sky.face(where.lat, where.lon, { zoom: 5, hold: true }); } draw(); fading(there ? 0.9 : 0.5, 0.16, { head: !there && !isPhoto(first || { media: [] }) }); off = store.onChange(draw); }, leave() { off?.(); unfade(); } };
 }
 function actions(e) {
   const note = h('div', { class: 'note', role: 'status' }), say = (...x) => note.replaceChildren(...x.flat(9).filter(Boolean));
@@ -395,6 +398,15 @@ function constellation(c, list) {
 
 /* ---------- settings ---------- */
 
+// Opens like an app, with no browser around it. Apple keeps an icon's storage apart from Safari's, so there the icon has to carry the key.
+const app = () => matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+let offered = null; addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); offered = ev; });
+function homeScreen() {
+  if (app()) return [h('p', {}, 'You are in it.')];
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), say = h('p', { role: 'status', class: 'small' });
+  if (apple) return [h('p', {}, 'Press Get it ready, then Share, then Add to Home Screen. Open the icon and type your passphrase once more.'), h('button', { onclick: async () => { location.hash = `#/pair/${await store.pairCode()}/add`; } }, 'Get it ready'), h('p', { class: 'small' }, 'That icon carries your locked key. It still needs your passphrase, but do not share its address.')];
+  return [h('p', {}, 'Full screen, with its own icon, and it opens with no connection.'), h('button', { onclick: async () => { if (!offered) { say.textContent = 'In your browser menu, choose Add to Home screen or Install.'; return; } await offered.prompt(); offered = null; } }, 'Add to home screen'), say];
+}
 function settingsPage() {
   let off;
   return { group: 'personal', level: 1, still: true, scene: eye(), dim: 0.22, title: 'Settings', async show() {
@@ -406,7 +418,7 @@ function settingsPage() {
       g.fillStyle = '#fff'; g.fillRect(0, 0, n * 6, n * 6); g.fillStyle = '#000'; m.forEach((r, y) => r.forEach((v, x) => { if (v) g.fillRect((x + 4) * 6, (y + 4) * 6, 6, 6); }));
       phone.replaceChildren(h('p', {}, 'Scan this with your phone camera, then type the same passphrase there.'), c, h('p', { class: 'small' }, 'Show it to nobody else. It still needs your passphrase, but treat it like a key.'), h('button', { onclick: async (ev) => { const b = ev.target; try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy'; } } }, 'Copy it as a link'));
     };
-    fill('page settings', h('h2', {}, 'Settings'), state, h('h3', {}, 'Your phone'), phone, h('h3', {}, 'This device'),
+    fill('page settings', h('h2', {}, 'Settings'), state, h('h3', {}, 'Your phone'), phone, h('h3', {}, 'On your home screen'), ...homeScreen(), h('h3', {}, 'This device'),
       h('div', { class: 'acts' }, h('div', {}, h('button', { onclick: async () => { await store.lock(); location.replace(P); go(); } }, 'Lock now'), h('button', { onclick: () => store.sync() }, 'Check for changes'),
         h('button', { onclick: () => sure.replaceChildren(h('button', { class: 'bad', onclick: async () => { await store.forget(); for (const w of await navigator.serviceWorker?.getRegistrations() || []) await w.unregister(); for (const k of await window.caches?.keys() || []) if (k.startsWith('lucashole')) await caches.delete(k); location.replace(P); go(); } }, store.waiting() ? `Yes, and lose ${store.waiting()} not uploaded yet` : 'Yes, remove it')) }, 'Remove everything from this device'), sure)),
       h('h3', {}, 'Your files'), h('p', {}, h('a', { href: `https://github.com/${store.REPO.owner}/${store.REPO.name}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open the repo on GitHub'), '. Every entry is a plain Markdown file, so you can take it all with you or open it in Obsidian.'));

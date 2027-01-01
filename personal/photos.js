@@ -82,7 +82,7 @@ export function photosPage(album = '') {
       if (!isPhoto(e)) return null;
       return h('button', { type: 'button', class: 'tile', 'aria-pressed': String(chosen.has(e.id)), 'aria-label': nameOf(e), onclick: (ev) => { chosen.has(e.id) ? chosen.delete(e.id) : chosen.add(e.id); ev.currentTarget.setAttribute('aria-pressed', String(chosen.has(e.id))); tools(); } }, inner);
     };
-    fill('page list', h('div', { class: 'sky' }), h('h2', { style: '--c:#b88cff' }, album || 'Photos'), h('p', { class: 'about' }, album ? `${all.length} ${all.length === 1 ? 'photo' : 'photos'}${all.length ? `, ${span(all)}` : ''}` : 'Every picture, from every part of this place.'),
+    fill('page list', h('div', { class: 'sky' }), h('h2', { style: '--c:#b88cff' }, album || 'Photos'), h('p', { class: album ? 'about keep' : 'about' }, album ? `${all.length} ${all.length === 1 ? 'photo' : 'photos'}${all.length ? `, ${span(all)}` : ''}` : 'Every picture, from every part of this place.'),
       albums.length > 0 && h('div', { class: 'albums' }, albums.map((a) => h('a', { href: albumLink(a.name) }, thumb(a.photos[0].media.find((f) => f.thumb)), h('b', {}, a.name), h('small', {}, a.photos.length)))),
       top.length > 1 && h('div', { class: 'tags' }, top.map(([t, n]) => h('button', { class: 'tag', 'aria-pressed': String(t === pickTag), onclick: () => { pickTag = t === pickTag ? '' : t; draw(); } }, '#' + t, n > 1 && h('small', {}, n)))),
       all.length > 0 ? [toolbar, h('div', { class: 'grid' }, list.flatMap((e) => e.media.filter((f) => f.thumb).map((f) => tile(e, f))))] : h('p', { class: 'none' }, store.status.state === 'busy' ? 'Looking…' : ['Nothing here yet. ', h('a', { href: `${P}/photos/add` }, 'Add your first photos')]));
@@ -107,7 +107,7 @@ export const span = (list) => { const known = list.filter((e) => !e.when), d = (
 
 // Under a single photo: which albums it is in, and its neighbours.
 export function around(e) {
-  const all = store.entries().filter(isPhoto).sort((a, b) => byTime(b, a)), same = e.albums?.[0] ? all.filter((x) => x.albums?.includes(e.albums[0])) : all, at = same.findIndex((x) => x.id === e.id), go = (x, name) => x && h('a', { href: `${P}/e/${x.id}`, onclick: (ev) => { ev.preventDefault(); location.replace(`${P}/e/${x.id}`); } }, name);
+  const all = store.entries().filter(isPhoto).sort((a, b) => byTime(b, a)), same = e.albums?.[0] ? all.filter((x) => x.albums?.includes(e.albums[0])) : all, at = same.findIndex((x) => x.id === e.id), go = (x, name) => x && h('a', { href: `${P}/e/${x.id}`, class: name.toLowerCase(), onclick: (ev) => { ev.preventDefault(); location.replace(`${P}/e/${x.id}`); } }, name);
   return h('div', { class: 'around' }, e.albums?.length > 0 && h('span', {}, 'In ', e.albums.map((a, i) => [i > 0 && ', ', h('a', { href: albumLink(a) }, a)])), go(same[at - 1], 'Newer'), go(same[at + 1], 'Older'));
 }
 // Older uploads put many photos in one entry. This gives each its own, and anything connected stays connected.
