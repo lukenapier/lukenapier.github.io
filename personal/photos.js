@@ -3,20 +3,21 @@ import { h, ui } from '../universe.js';
 import * as store from './store.js';
 import { blank, tagsOf, nameOf, newest, tagCounts, cleanTag, cleanAlbum, albumsOf, isPhoto, byTime, today } from './text.js';
 import { sectionScene } from './looks.js';
-import { P, fill, steps, bar, thumb, said, day, fading, unfade } from './ui.js';
+import { P, fill, steps, bar, thumb, said, day, dateOf, fading, unfade } from './ui.js';
 
 const albumLink = (name) => `${P}/photos/album/${encodeURIComponent(name)}`;
 const names = (s) => [...new Set(String(s || '').split(',').map(cleanAlbum).filter(Boolean))];
 const tags = (s) => [...new Set(String(s || '').split(/[,\s]+/).map(cleanTag).filter(Boolean))];
 
 // Turns picked files into photo entries, one at a time so a phone can take a hundred. Each is safe here before the next starts.
-export async function addPhotos(files, { albums = '', tagged = '', place, step = () => {}, each = () => {} } = {}) {
+export async function addPhotos(files, { albums = '', tagged = '', place, when, step = () => {}, each = () => {} } = {}) {
   const ids = [], missed = []; let n = 0;
   for (const f of files) {
     step(++n, files.length);
     try {
       const m = await store.addFile(f); if (!m.thumb) throw new store.Trouble(`${f.name} is not a photo.`, 'type');
-      const e = { ...blank('photos'), media: [m], albums: names(albums), tags: tags(tagged), date: m.taken?.slice(0, 10) || (f.lastModified ? today(new Date(f.lastModified)) : today()), ...(place ? { place } : {}) };
+      const then = m.taken ? { date: m.taken.slice(0, 10) } : when || { date: f.lastModified ? today(new Date(f.lastModified)) : today() };     // when: the trip's own date, for photos too old to know theirs
+      const e = { ...blank('photos'), media: [m], albums: names(albums), tags: tags(tagged), ...then, ...(place ? { place } : {}) };
       await store.save(e, { quiet: n % 12 !== 0 }); ids.push(e.id); each(e.id);
     } catch (x) { missed.push(x.name === 'QuotaExceededError' ? 'This device is out of storage for the site.' : x.code ? x.message : `${f.name} could not be added.`); if (!x.code) console.error(x); if (x.name === 'QuotaExceededError') break; }
   }
@@ -42,7 +43,7 @@ export function trayPage(mode, album = '') {
     const next = () => { const at = ids.indexOf(id), c = cards.get(ids[at + 1]); (c?.querySelector('.name') || finish).focus(); };
     const name = h('input', { type: 'text', class: 'name', value: e.title, placeholder: 'Name', 'aria-label': 'Name', autocomplete: 'off', enterkeyhint: 'next', onchange: () => change(id, (x) => ({ ...x, title: name.value.trim() })), onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); next(); } } });
     const tag = h('input', { type: 'text', class: 'tagged', value: e.tags.join(', '), placeholder: 'Tags', 'aria-label': 'Tags', autocomplete: 'off', autocapitalize: 'none', enterkeyhint: 'next', onchange: () => { change(id, (x) => ({ ...x, tags: tags(tag.value) })); }, onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); next(); } } });
-    const c = h('div', { class: 'card' }, thumb(e.media.find((f) => f.thumb)), name, tag, h('small', {}, day(e.date), e.media[0].taken ? '' : ' (no date in the file)'), h('button', { type: 'button', class: 'quiet', onclick: async () => { ids.splice(ids.indexOf(id), 1); c.remove(); cards.delete(id); count(); if (mode === 'add') await store.remove(id); } }, mode === 'add' ? 'Remove' : 'Leave out'));
+    const c = h('div', { class: 'card' }, thumb(e.media.find((f) => f.thumb)), name, tag, h('small', {}, dateOf(e), e.media[0].taken ? '' : ' (no date in the file)'), h('button', { type: 'button', class: 'quiet', onclick: async () => { ids.splice(ids.indexOf(id), 1); c.remove(); cards.delete(id); count(); if (mode === 'add') await store.remove(id); } }, mode === 'add' ? 'Remove' : 'Leave out'));
     cards.set(id, c); grid.append(c);
   };
   const add = async (files) => {
@@ -101,7 +102,8 @@ export function photosPage(album = '') {
   return { group: 'sec:photos', level: 2, scene: sectionScene('photos'), title: album || 'Photos',
     show() { ui.setGalaxies(null); steps(['personal', P], ...(album ? [['photos', `${P}/photos`], [album]] : [['photos']])); bar('', 'photos', { to: `${P}/photos/add${album ? '/' + encodeURIComponent(album) : ''}` }); draw(); fading(0.7, 0.2); off = store.onChange(() => { if (!selecting && !ask.childElementCount) draw(); }); }, leave() { off?.(); unfade(); } };
 }
-export const span = (list) => { const d = list.map((e) => e.date).sort(), a = d[0], b = d.at(-1); return a === b ? day(a) : `${day(a)} to ${day(b)}`; };
+// Exact days win over "sometime in 2014", when there are any.
+export const span = (list) => { const known = list.filter((e) => !e.when), d = (known.length ? known : list).map((e) => e.date).sort(); if (!known.length) return list[0] ? dateOf(list[0]) : ''; const a = d[0], b = d.at(-1); return a === b ? day(a) : `${day(a)} to ${day(b)}`; };
 
 // Under a single photo: which albums it is in, and its neighbours.
 export function around(e) {
@@ -111,7 +113,7 @@ export function around(e) {
 // Older uploads put many photos in one entry. This gives each its own, and anything connected stays connected.
 export async function split(e) {
   const pics = e.media.filter((f) => f.thumb), title = cleanAlbum(e.title), ids = [];
-  for (const [i, f] of pics.entries()) { const n = { ...blank('photos'), media: [f], date: f.taken?.slice(0, 10) || e.date, tags: tagsOf(e), albums: [...new Set([...(e.albums || []), title].filter(Boolean))], links: e.links, body: i ? '' : e.body, ...(e.place ? { place: e.place } : {}) }; await store.save(n, { quiet: true }); ids.push(n.id); }
+  for (const [i, f] of pics.entries()) { const n = { ...blank('photos'), media: [f], ...(f.taken ? { date: f.taken.slice(0, 10) } : { date: e.date, when: e.when }), tags: tagsOf(e), albums: [...new Set([...(e.albums || []), title].filter(Boolean))], links: e.links, body: i ? '' : e.body, ...(e.place ? { place: e.place } : {}) }; await store.save(n, { quiet: true }); ids.push(n.id); }
   for (const o of store.entries().filter((x) => x.links?.includes(e.id))) await store.save({ ...o, links: [...new Set(o.links.flatMap((id) => (id === e.id ? ids : [id])))] }, { quiet: true });
   const rest = e.media.filter((f) => !f.thumb); if (rest.length) await store.save({ ...e, media: rest }); else await store.remove(e.id);
   return title ? albumLink(title) : `${P}/photos`;

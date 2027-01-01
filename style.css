@@ -54,7 +54,7 @@ input[type=range] { width: 100%; margin: 0; accent-color: #ff2fb3; cursor: point
 #room .sky { height: 54vh; height: 54dvh; pointer-events: none; }
 #room.read .sky { height: 40vh; height: 40dvh; }
 #room a, footer a { text-underline-offset: 3px; }
-#room .bad, footer .bad { color: #ff8d9e; }
+#room .bad, footer .bad, .fix .bad { color: #ff8d9e; }
 .hide { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .small, small { font-size: 13px; color: #a9a6b4; }
 
@@ -226,6 +226,24 @@ select { font: inherit; font-size: 16px; min-height: 44px; max-width: 100%; colo
 .trip .day { margin-top: 44px; } .trip .day > h3 { color: #3df0b0; }
 .moment { margin: 14px 0 34px; } .moment h4 { font: 400 28px/1.2 var(--serif); color: #f6f4fa; } .moment .when { margin-bottom: 12px; } .moment article::before { display: none; } .moment > a { color: #b7b3c4; display: inline-flex; align-items: center; min-height: 44px; }
 .trip .day, .trip .near { position: relative; } .trip .day::before { content: ""; position: absolute; z-index: -1; inset: -30px calc(-1 * max(20px, 50vw - 330px)) -20px; background: rgb(2 1 4 / .66); pointer-events: none; }
+/* The places of a trip hang on one line, the way the globe draws the journey. */
+.trip .places { position: relative; margin-top: 20px; } .trip .places::before { content: ""; position: absolute; z-index: -1; inset: -60px calc(-1 * max(20px, 50vw - 330px)) -30px; background: linear-gradient(transparent, rgb(2 1 4 / .6) 90px, rgb(2 1 4 / .6) calc(100% - 60px), transparent); pointer-events: none; }
+.route, .route ol { list-style: none; padding: 0; } .route { padding-left: 26px; } .route ol { padding-left: 24px; }
+.stop { position: relative; outline: 0; } .route > .stop { padding: 10px 0 18px; }
+.stop::before { content: ""; position: absolute; left: -26px; top: 30px; width: 11px; height: 11px; border-radius: 50%; background: #ff6ab0; box-shadow: 0 0 12px #ff6ab0; transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
+.stop::after { content: ""; position: absolute; left: -21px; top: 46px; bottom: -28px; border-left: 2px dotted #a8487a; } .route > .stop:last-child::after { bottom: 20px; }
+.spot2::before { left: -49px; top: 21px; width: 7px; height: 7px; box-shadow: none; } .spot2::after { display: none; } .stop.here::before { transform: scale(1.7); background: #fff; }
+.stop > .name { display: flex; align-items: center; gap: 4px 12px; text-shadow: 0 0 10px #020104, 0 0 3px #020104; } .page .stop h3, .stop h4 { margin: 0; font: 400 32px/1.2 var(--serif); color: #f6f4fa; min-width: 0; } .stop h4 { font-size: 22px; color: #dcd9e6; }
+.stop .name h3 button, .stop .name h4 button { font: inherit; color: inherit; text-align: left; min-height: 48px; overflow-wrap: anywhere; } .stop h4 button { min-height: 44px; } .stop .name button:hover { color: #7df0d2; } .stop .name small { white-space: nowrap; }
+.stop .more { flex: none; width: 44px; font-size: 24px; color: #a9a6b4; transition: transform .4s cubic-bezier(.2, .8, .2, 1); } .more[aria-expanded=true] { transform: rotate(45deg); }
+.tools2 { padding: 4px 0 14px; } .tools2 .do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 8px; } .tools2 input[type=text] { margin-top: 6px; } .stop .grid { margin: 6px 0 16px; } .stop .media { margin: 12px 0; }
+.finder { max-width: 420px; } .finder .finds { position: absolute; z-index: 3; left: 0; right: 0; top: 100%; margin: 0; padding: 4px 0; border-radius: 0 0 8px 8px; } .finder .finds li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 8px 12px; min-height: 44px; cursor: pointer; } .finder .finds li:hover, .finder .finds [aria-selected=true] { background: #2b2140; } .finder .finds span { font-size: 14px; color: #b7b3c4; }
+.places > .finder { margin-top: 14px; } .places > .small { margin-top: 8px; }
+.when-in { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 4px 0 12px; } .when-in .year { width: 90px; } .when-in select { width: auto; } .year[aria-invalid=true] { border-color: #ff8f8f; }
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; } .start .title { font-size: 40px; } .start form { margin-bottom: 22px; }
+.page.edit.paste textarea { font: 16px/1.6 system-ui, sans-serif; min-height: 44vh; margin-top: 16px; padding: 12px; background: rgb(8 5 14 / .6); overflow: auto; tab-size: 4; white-space: pre; } .page.trip.review, .page.edit.start, .page.edit.paste { padding-top: calc(74px + env(safe-area-inset-top)); }
+.review .one { margin-top: 40px; } .review .one .title { font: 400 34px/1.2 var(--serif); color: #3df0b0; background: none; border: 0; padding: 4px 0; box-shadow: none; }
+.fix { height: fit-content; max-height: 100dvh; width: min(480px, 100vw); padding-bottom: 20px; overflow: visible; } .fix form { display: grid; gap: 8px; justify-items: start; } .fix .finder { width: 100%; } .fix .acts { margin-top: 10px; }
 canvas.over { position: absolute; inset: 0 0 auto; width: 100%; }
 .seek { position: absolute; top: calc(58px + env(safe-area-inset-top)); left: 18px; width: min(300px, calc(100vw - 90px)); } .seek input { border-radius: 22px; border: 0; padding: 8px 18px; background: rgb(18 12 28 / .86); }
 .finds { list-style: none; padding: 6px 0; margin-top: 6px; background: #120c1c; border-radius: 12px; } .finds button { width: 100%; text-align: left; padding: 8px 18px; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; } .finds button:hover { background: #2b2140; } .finds b { font-weight: 500; color: #f6f4fa; }

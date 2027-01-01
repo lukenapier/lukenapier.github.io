@@ -4,10 +4,12 @@ import { sky } from '../sky.js';
 import { h, ui } from '../universe.js';
 import * as store from './store.js';
 import * as cities from './cities.js';
-import { blank, nameOf, tripOf, tripsOf, momentsOf, connected, isPhoto, isId } from './text.js';
+import { nameOf, tripOf, tripsOf, momentsOf, connected, isPhoto, isId } from './text.js';
 import { world } from './looks.js';
-import { P, calm, fill, steps, thumb, day, said } from './ui.js';
+import { P, calm, fill, steps, thumb, dateOf } from './ui.js';
 import { incoming } from './photos.js';
+import { startWith, frame } from './travel.js';
+import { allPlaces, placeAt, placed, route, tuck, newKey } from './places.js';
 
 export const MAP = '/personal/world.bin?v=52e7c5d4';
 const RAD = Math.PI / 180, R = 1.42, AWAY = 4.6, MAX = 1200;       // the same globe and camera as sky.js
@@ -98,17 +100,17 @@ export function lens(cam, w, ht) {
 
 /* ---------- the globe you steer ---------- */
 
-// mode: '' to wander, 'at' to start on an entry, 'pin' to choose the spot for a draft.
-export function globePage(mode = '', id = '') {
-  const draft = mode === 'pin' && isId(id) ? store.draft(id) || store.entry(id) : null, start = mode === 'at' ? store.entry(id) : null; let stop = () => {};
-  if (mode === 'pin' && !draft) return { redirect: `${P}/globe` };
+// mode: '' to wander, 'at' to start on an entry, 'pin' to choose the spot for a draft, 'place' to choose it for a place in a trip.
+export function globePage(mode = '', id = '', key = '') {
+  const draft = mode === 'pin' && isId(id) ? store.draft(id) || store.entry(id) : null, fix = mode === 'place' ? placeAt(store.entry(id), key) : null, start = mode === 'at' || fix ? store.entry(id) : null; let stop = () => {};
+  if ((mode === 'pin' && !draft) || (mode === 'place' && !fix)) return { redirect: `${P}/globe` };
   return { group: 'sec:travel', level: 2, still: true, scene: world(), dim: 1, title: 'The globe', show() {
-    ui.setGalaxies(null); ui.foot(); steps(['personal', P], ['travel', `${P}/travel`], ...(start ? [[nameOf(start).slice(0, 24), `${P}/e/${id}`]] : []), [draft ? 'pick a spot' : 'globe']);
+    ui.setGalaxies(null); ui.foot(); steps(['personal', P], ['travel', `${P}/travel`], ...(start ? [[nameOf(start).slice(0, 24), `${P}/e/${id}`]] : []), [draft || fix ? 'pick a spot' : 'globe']);
     if (!sky.ok) return fill('page', h('p', { class: 'none' }, 'This browser cannot draw the globe. You can still pick places by name when you write.'));
-    lightUp(); stop = explore({ draft, start });
+    lightUp(); stop = explore({ draft, start, fix });
   }, leave() { stop(); } };
 }
-function explore({ draft, start }) {
+function explore({ draft, start, fix }) {
   const c = h('canvas', { class: 'over', tabindex: '0', role: 'application', 'aria-label': 'Globe. Drag to turn, pinch or scroll to zoom, press to choose a spot. Arrow keys and plus and minus work too.' }), g = c.getContext('2d'), card = h('section', { class: 'spot', hidden: true, 'aria-live': 'polite' });
   const now = sky.camera(), cam = { lat: Math.max(-85, Math.min(85, -now.pitch / RAD)), lon: ((-now.yaw / RAD + 180) % 360 + 360) % 360 - 180, zoom: now.zoom };
   let w = 0, ht = 0, fly = null, spin = [0, 0], book = null, order = null, unit = null, tags = [], tagAt = 0, mark = null, pins = [], groups = [], off, moved = 0, last = [], dirty = true;
@@ -138,8 +140,10 @@ function explore({ draft, start }) {
   const pics = new Map(), pic = (f) => { if (!pics.has(f.thumb)) { const im = new Image(); pics.set(f.thumb, im); im.onload = touch; store.mediaUrl(f.thumb, 'image/jpeg').then((u) => { im.src = u; }, () => {}); } return pics.get(f.thumb); };
   const load = () => {
     const list = store.entries(), on = (e) => Number.isFinite(e.place?.lat) && Number.isFinite(e.place.lon);
-    pins = list.filter(on).map((e) => { const face = e.media.find((f) => f.thumb) || (e.section === 'photos' ? null : connected(list, e).filter(isPhoto).flatMap((x) => x.media).find((f) => f.thumb)); return { e, d: dir(e.place.lat, e.place.lon), face, rank: e.section === 'photos' ? 2 : tripOf(list, e) ? 1 : 0 }; }).sort((a, b) => a.rank - b.rank);
-    pins.paths = tripsOf(list).map((t) => [t, ...momentsOf(list, t.id)].filter(on)).filter((p) => p.length > 1).map((p) => p.slice(1).map((b, i) => [dir(p[i].place.lat, p[i].place.lon), dir(b.place.lat, b.place.lon)]));
+    const mine = (t, p) => { const e = { ...t, place: { ...p, dream: t.place?.dream } }, shots = (p.photos || []).map(store.entry).filter(Boolean), there = list.filter((m) => m.trip === t.id && m.at === p.key); return { e, key: p.key, name: p.name, n: there.length + shots.length, d: dir(p.lat, p.lon), face: [...shots, ...there.flatMap((m) => connected(list, m).filter(isPhoto))].flatMap((x) => x.media).find((f) => f.thumb), rank: 0 }; };
+    const shown = new Set(list.flatMap(allPlaces).flatMap((p) => p.photos || [])), atPlace = (e) => list.some((t) => allPlaces(t).some((q) => q.photos?.includes(e.id) && q.lat === e.place.lat && q.lon === e.place.lon));
+    pins = list.filter((e) => on(e) && !(shown.has(e.id) && atPlace(e))).map((e) => { const face = e.media.find((f) => f.thumb) || (e.section === 'photos' ? null : connected(list, e).filter(isPhoto).flatMap((x) => x.media).find((f) => f.thumb)); return { e, d: dir(e.place.lat, e.place.lon), face, rank: e.section === 'photos' ? 2 : tripOf(list, e) ? 1 : 0 }; }).concat(tripsOf(list).flatMap((t) => route(t).map((p) => mine(t, p)))).sort((a, b) => a.rank - b.rank);
+    pins.paths = tripsOf(list).map((t) => (t.places ? route(t).map((place) => ({ place })) : [t, ...momentsOf(list, t.id)].filter(on))).filter((p) => p.length > 1).map((p) => p.slice(1).map((b, i) => [dir(p[i].place.lat, p[i].place.lon), dir(b.place.lat, b.place.lon)]));
     touch();
   };
   const hue = (p) => (p.e.place.dream ? '#b88cff' : p.e.section === 'photos' ? '#ffd28a' : '#ff6ab0');
@@ -170,7 +174,7 @@ function explore({ draft, start }) {
       if (im?.naturalWidth) { g.save(); g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.clip(); g.drawImage(im, q.x - r, q.y - r, r * 2, r * 2); g.restore(); }
       g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.arc(q.x, q.y, r + (im ? 0 : 4), 0, 7); g.stroke();
       if (q.list.length > 1) { g.fillStyle = '#f6f4fa'; g.beginPath(); g.arc(q.x + r * 0.8 + 3, q.y - r * 0.8 - 3, 10, 0, 7); g.fill(); g.fillStyle = '#120c1c'; g.font = '600 12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(String(q.list.length), q.x + r * 0.8 + 3, q.y - r * 0.8 - 2.5); g.textAlign = 'left'; }
-      else if (top.rank < 2 && (cam.zoom > 2 || pins.length < 12)) { const t = nameOf(top.e); g.font = '600 14px system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#020104'; g.strokeText(t, q.x + r + 9, q.y); g.fillStyle = '#fff'; g.fillText(t, q.x + r + 9, q.y); }
+      else if (top.rank < 2 && (cam.zoom > 2 || pins.length < 12)) { const t = top.name || nameOf(top.e); g.font = '600 14px system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#020104'; g.strokeText(t, q.x + r + 9, q.y); g.fillStyle = '#fff'; g.fillText(t, q.x + r + 9, q.y); }
     }
     if (mark) { const [x, y, d] = L.put(dir(mark.lat, mark.lon)); if (d > 0.3) { g.strokeStyle = '#7df0d2'; g.lineWidth = 2; for (const r of [6, 16]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); } } }
   };
@@ -178,20 +182,21 @@ function explore({ draft, start }) {
   /* what a press does */
   const near = (lat, lon) => { if (!book) return null; let best = -1, score = Infinity; const c0 = Math.cos(lat * RAD); for (let i = 0; i < lights.length; i += 3) { const a = lights[i] - lat; if (a > 1.5 || a < -1.5) continue; const b = wrap(lights[i + 1] - lon) * c0, d = Math.hypot(a, b) * 111 - Math.min(6, lights[i + 2] * 0.15); if (d < score) { score = d; best = i / 3; } } if (best < 0) return null; const t = book.read(best), far = km(lat, lon, t.lat, t.lon); return far < 160 ? { ...t, far, in: t.named ? `${t.region}, ${t.country}` : t.country } : null; };
   const show = (...kids) => { card.hidden = false; card.replaceChildren(h('button', { type: 'button', class: 'shut', 'aria-label': 'Close', onclick: () => { card.hidden = true; mark = null; touch(); c.focus(); } }, '×'), ...kids.flat(9).filter(Boolean)); };
-  const write = async (o) => { const e = { ...blank('travel'), ...o }; await store.keepDraft(e); location.hash = `${P}/edit/${e.id}`; };
   const at = (lat, lon, known) => {
     mark = { lat: +lat.toFixed(5), lon: +lon.toFixed(5) }; touch();
     const t = known || near(lat, lon), close = known || (t && t.far < 25), place = { name: close ? t.name : '', lat: mark.lat, lon: mark.lon, ...(t && (known || t.far < 40) ? { in: t.in } : {}), exact: true };
     const head = [h('h2', {}, close ? t.name : t ? `${Math.round(t.far)} km from ${t.name}` : 'Far from any town'), h('p', { class: 'small' }, [t?.in, `${Math.abs(mark.lat).toFixed(3)}° ${mark.lat < 0 ? 'S' : 'N'}, ${Math.abs(mark.lon).toFixed(3)}° ${mark.lon < 0 ? 'W' : 'E'}`].filter(Boolean).join(' · '))];
+    if (fix) return show(head, h('button', { class: 'go', onclick: async () => { const e = store.entry(start.id), put = (p) => (p.key === fix.key ? { ...p, lat: place.lat, lon: place.lon, ...(place.in ? { in: place.in } : {}) } : p.spots ? { ...p, spots: p.spots.map(put) } : p); await store.save({ ...e, places: e.places.map(put) }); location.replace(`${P}/e/${e.id}/${fix.key}`); } }, `Put ${fix.name} here`));
     if (draft) return show(head, h('button', { class: 'go', onclick: async () => { const e = structuredClone(store.draft(draft.id) || store.entry(draft.id) || draft); e.place = { ...place, name: e.place?.name && !e.place.in ? e.place.name : place.name, ...(e.place?.dream ? { dream: true } : {}) }; await store.keepDraft(e); location.replace(`${P}/edit/${e.id}`); } }, 'Pin it here'));
+    const pinOf = () => ({ name: place.name || (t ? `Near ${t.name}` : 'A spot'), lat: place.lat, lon: place.lon, ...(place.in ? { in: place.in } : {}) });
     const trips = tripsOf(store.entries()).sort((a, b) => (b.id === start?.id) - (a.id === start?.id) || b.date.localeCompare(a.date)), pickFiles = h('input', { type: 'file', multiple: true, accept: 'image/*', id: 'spot-files', class: 'hide', onchange: () => incoming(pickFiles.files, { place, back: `${P}/globe`, album: start && start.section === 'travel' ? nameOf(start) : '' }) });
-    const which = h('select', { 'aria-label': 'Add a moment to a trip', onchange: () => { const t2 = store.entry(which.value); if (t2) write({ trip: t2.id, place, date: momentsOf(store.entries(), t2.id).at(-1)?.date || t2.date }); } }, h('option', { value: '' }, 'Add to a trip…'), trips.map((x) => h('option', { value: x.id }, nameOf(x))));
-    show(head, h('div', { class: 'do' }, h('label', { class: 'go', for: 'spot-files' }, 'Add photos here'), pickFiles, h('button', { onclick: () => write({ place }) }, 'New trip here'), trips.length > 0 && which));
+    const which = h('select', { 'aria-label': 'Add this place to a trip', onchange: async () => { const t2 = store.entry(which.value); if (!t2) return; const spot = { key: newKey(), ...pinOf() }; await store.save({ ...t2, places: tuck(t2.places || [], spot, book) }); location.hash = `${P}/e/${t2.id}/${spot.key}`; } }, h('option', { value: '' }, 'Add to a trip…'), trips.map((x) => h('option', { value: x.id }, nameOf(x))));
+    show(head, h('div', { class: 'do' }, h('label', { class: 'go', for: 'spot-files' }, 'Add photos here'), pickFiles, h('button', { onclick: () => startWith(pinOf()) }, 'New trip here'), trips.length > 0 && which));
   };
-  const about = (list) => show(h('ol', { class: 'rows' }, list.slice(0, 30).map(({ e, face }) => h('li', {}, h('a', { class: 'row', href: `${P}/e/${e.id}` }, face ? h('span', { class: 'pic' }, thumb(face)) : null, h('span', { class: 'what' }, h('b', {}, nameOf(e)), h('small', {}, [day(e.date), e.place.name !== nameOf(e) && e.place.name, e.place.dream && 'somewhere to go'].filter(Boolean).join(' · '))))))), list.length === 1 && cam.zoom < 100 && h('div', { class: 'do' }, h('button', { onclick: () => go(list[0].e.place.lat, list[0].e.place.lon, Math.max(60, cam.zoom * 5)) }, 'Go closer')));
+  const about = (list) => show(h('ol', { class: 'rows' }, list.slice(0, 30).map(({ e, face, key, name, n }) => h('li', {}, h('a', { class: 'row', href: `${P}/e/${e.id}${key ? '/' + key : ''}` }, face ? h('span', { class: 'pic' }, thumb(face)) : null, h('span', { class: 'what' }, h('b', {}, name || nameOf(e)), h('small', {}, [key && nameOf(e), dateOf(e), key ? n > 0 && `${n} kept here` : e.place.name !== nameOf(e) && e.place.name, e.place.dream && 'somewhere to go'].filter(Boolean).join(' · '))))))), list.length === 1 && cam.zoom < 100 && h('div', { class: 'do' }, h('button', { onclick: () => go(list[0].e.place.lat, list[0].e.place.lon, Math.max(60, cam.zoom * 5)) }, 'Go closer')));
   const press = (x, y) => {
     const q = groups.map((o) => [Math.hypot(o.x - x, o.y - y), o]).sort((a, b) => a[0] - b[0])[0];
-    if (q && q[0] < 28 && !draft) { const P2 = q[1].list.map((p) => p.e.place), far = Math.max(...P2.map((p) => km(p.lat, p.lon, P2[0].lat, P2[0].lon))); if (P2.length > 1 && far > 8 && cam.zoom < 400) { card.hidden = true; mark = null; const lat = P2.reduce((s, p) => s + p.lat, 0) / P2.length, lon = P2[0].lon + P2.reduce((s, p) => s + wrap(p.lon - P2[0].lon), 0) / P2.length; return go(lat, lon, Math.max(cam.zoom * 2, Math.min(500, 4200 / far))); } return about(q[1].list); }
+    if (q && q[0] < 28 && !draft && !fix) { const P2 = q[1].list.map((p) => p.e.place), far = Math.max(...P2.map((p) => km(p.lat, p.lon, P2[0].lat, P2[0].lon))); if (P2.length > 1 && far > 8 && cam.zoom < 400) { card.hidden = true; mark = null; const lat = P2.reduce((s, p) => s + p.lat, 0) / P2.length, lon = P2[0].lon + P2.reduce((s, p) => s + wrap(p.lon - P2[0].lon), 0) / P2.length; return go(lat, lon, Math.max(cam.zoom * 2, Math.min(500, 4200 / far))); } return about(q[1].list); }
     const s = lens(cam, w, ht).spot(x, y); if (s) at(s.lat, s.lon); else { card.hidden = true; mark = null; touch(); }
   };
 
@@ -219,9 +224,9 @@ function explore({ draft, start }) {
   const offer = () => { const list = [...cities.spots(box.value), ...(book?.find(box.value) || [])].slice(0, 7); found.hidden = !list.length; found.replaceChildren(...list.map((p) => h('li', {}, h('button', { type: 'button', onclick: () => visit(p) }, h('b', {}, p.name), p.where && h('span', {}, p.where))))); return list; };
   box.addEventListener('input', offer); box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const l = offer(); if (l[0]) visit(l[0]); } });
   const b = (t, label, f) => h('button', { type: 'button', 'aria-label': label, onclick: f }, t), resize = () => touch();
-  fill('whole globe', c, h('div', { class: 'seek' }, box, found), h('div', { class: 'zoom' }, b('+', 'Closer', () => go(cam.lat, cam.lon, cam.zoom * 2.5)), b('−', 'Further', () => go(cam.lat, cam.lon, cam.zoom / 2.5)), b('All', 'Whole world', () => go(cam.lat * 0.5, cam.lon, 1))), draft && h('p', { class: 'say' }, 'Press the exact spot.'), card);
+  fill('whole globe', c, h('div', { class: 'seek' }, box, found), h('div', { class: 'zoom' }, b('+', 'Closer', () => go(cam.lat, cam.lon, cam.zoom * 2.5)), b('−', 'Further', () => go(cam.lat, cam.lon, cam.zoom / 2.5)), b('All', 'Whole world', () => go(cam.lat * 0.5, cam.lon, 1))), (draft || fix) && h('p', { class: 'say' }, fix ? `Where is ${fix.name}? Press the spot.` : 'Press the exact spot.'), card);
   cities.load().then((x) => { book = x; const wait = () => { if (!lights) return setTimeout(wait, 200); const n = lights.length / 3, bins = Array.from({ length: 95 }, () => []); unit = new Float32Array(n * 3); for (let i = 0; i < n; i++) { unit.set(dir(lights[i * 3], lights[i * 3 + 1]), i * 3); bins[Math.max(0, Math.min(94, lights[i * 3 + 2]))].push(i); } order = bins.reverse().flat(); tagAt = 0; touch(); }; wait(); }, (e) => { show(h('p', {}, 'The names of places did not load. The globe still works.')); console.warn(e); });
   load(); off = store.onChange(load); addEventListener('resize', resize);
-  const aim = draft?.place || start?.place; if (Number.isFinite(aim?.lat)) { const trip = start && !draft ? [start, ...momentsOf(store.entries(), start.id)].filter((e) => Number.isFinite(e.place?.lat)) : [], far = Math.max(0, ...trip.map((e) => km(e.place.lat, e.place.lon, aim.lat, aim.lon))); go(aim.lat, aim.lon, far > 5 ? Math.max(1.2, Math.min(200, 3200 / far)) : 40); if (draft) mark = aim; } else go(cam.lat, cam.lon, 1.25);
+  const whole = start && !fix && start.places ? frame(route(start)) : null, aim = draft?.place || (placed(fix) ? fix : null) || (whole ? { lat: whole[0], lon: whole[1] } : start?.place); if (Number.isFinite(aim?.lat)) { const trip = start && !draft && !fix ? [start, ...momentsOf(store.entries(), start.id), ...route(start).map((place) => ({ place }))].filter((e) => Number.isFinite(e.place?.lat)) : [], far = Math.max(0, ...trip.map((e) => km(e.place.lat, e.place.lon, aim.lat, aim.lon))); go(aim.lat, aim.lon, far > 5 ? Math.max(1.2, Math.min(200, 3200 / far)) : 40); if (draft) mark = aim; } else go(cam.lat, cam.lon, 1.25);
   return () => { off(); clearTimeout(press.t); removeEventListener('resize', resize); sky.steer(null); };
 }

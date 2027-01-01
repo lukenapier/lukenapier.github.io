@@ -3,6 +3,7 @@ import { sky } from '../sky.js';
 import { h, ui } from '../universe.js';
 import * as store from './store.js';
 import { blank, sectionOf, tagsOf, nameOf, findByName, blocks, plain, today, isVerse } from './text.js';
+import { whenText } from './places.js';
 import { mark } from './looks.js';
 
 export const room = document.getElementById('room');
@@ -10,6 +11,8 @@ export const P = '#/personal';
 export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export const fill = (cls, ...kids) => { room.className = cls; room.replaceChildren(...kids.flat(9).filter(Boolean)); };
 export const day = (d, long) => new Date(d + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric', ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) });
+// The date of an entry, or just its year when that is all anyone remembers.
+export const dateOf = (e, long) => (e.when ? whenText(e.when) : day(e.date, long));
 export const svg = (tag, props, ...kids) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...kids); return el; };
 export const sigil = (e) => { const m = mark(e); return svg('svg', { viewBox: '-17 -17 34 34', class: 'sigil', 'aria-hidden': 'true' }, svg('path', { d: m.path, fill: 'none', stroke: m.color, 'stroke-width': 1.3 }), svg('path', { d: m.path, fill: 'none', stroke: m.color2, 'stroke-width': 1.3, transform: 'scale(.52) rotate(24)' })); };
 export const said = (el, e) => { el.textContent = e.code ? e.message : 'Something went wrong. Try again.'; el.hidden = false; if (!e.code) console.error(e); };
@@ -40,7 +43,7 @@ export function thumb(f, e) {
 }
 export function row(e) {
   const pic = e.media.find((f) => f.thumb), text = plain(e.body).split('\n').filter((l) => l.trim()), lead = (e.title.trim() ? text : text.slice(1)).join(' ').slice(0, 150);
-  return h('li', {}, h('a', { class: 'row', href: `${P}/e/${e.id}` }, pic ? h('span', { class: 'pic' }, thumb(pic)) : sigil(e), h('span', { class: 'what' }, h('b', { lang: e.section === 'palabras' ? 'es' : undefined }, nameOf(e)), lead && h('span', {}, lead), h('small', {}, [day(e.date), e.place?.name !== nameOf(e) && e.place?.name, tagsOf(e).slice(0, 4).map((t) => '#' + t).join(' '), store.isWaiting(e.id) && 'not uploaded yet'].filter(Boolean).join(' · ')))));
+  return h('li', {}, h('a', { class: 'row', href: `${P}/e/${e.id}` }, pic ? h('span', { class: 'pic' }, thumb(pic)) : sigil(e), h('span', { class: 'what' }, h('b', { lang: e.section === 'palabras' ? 'es' : undefined }, nameOf(e)), lead && h('span', {}, lead), h('small', {}, [dateOf(e), e.place?.name !== nameOf(e) && e.place?.name, tagsOf(e).slice(0, 4).map((t) => '#' + t).join(' '), store.isWaiting(e.id) && 'not uploaded yet'].filter(Boolean).join(' · ')))));
 }
 export const rows = (list) => h('ol', { class: 'rows' }, list.map(row));
 // The shape fades back as you scroll into the words.
@@ -93,7 +96,7 @@ export function attached(list, url) {
 // A whole piece. photos: connected photo entries, shown as part of it. A handful are shown big, more as a grid.
 export function article(e, { shared = false, url, photos = [], dates, small = false, quiet = false }) {
   const head = e.title.trim() || (e.place?.name ?? ''), pics = photos.flatMap((p) => p.media.filter((f) => f.thumb).map((f) => ({ ...f, title: p.title.trim(), to: `${P}/e/${p.id}` }))), grid = pics.length > 3, place = e.place && [e.place.name !== head && e.place.name, e.place.in !== head && e.place.in !== e.place.name && e.place.in].filter(Boolean).join(', ');
-  const when = [!small && (dates || day(e.date, true)), place, e.place?.dream && 'somewhere to go'].filter(Boolean).join(' · ');
+  const when = [!small && (dates || dateOf(e, true)), place, e.place?.dream && 'somewhere to go'].filter(Boolean).join(' · ');
   return h('article', { class: isVerse(e) ? 'verse' : e.section === 'palabras' ? 'palabra' : '' }, head && h(small ? 'h4' : 'h2', { lang: e.section === 'palabras' ? 'es' : undefined }, head), !(quiet && e.section === 'rabbit') && when && h('p', { class: 'when' }, when),
     e.media.length > 0 && h('div', { class: 'media' }, attached(e.media.map((f) => (f.name && shared ? { ...f, title: /^image/.test(f.type) ? f.name : undefined } : f)), url)), h('div', { class: 'prose' }, prose(e.body, { links: !shared, from: e })),
     pics.length > 0 && (grid ? h('div', { class: 'grid' }, pics.map((f) => h('a', { class: 'tile', href: f.to, title: f.title || 'Photo' }, thumb(f), f.title && h('span', {}, f.title)))) : h('div', { class: 'media after' }, attached(pics, url))));

@@ -1,4 +1,5 @@
 // Everything about an entry that doesn't need a browser: its file format, tags, links and search.
+import { cleanPlaces, allPlaces, placeAt, isWhen } from './places.js';
 
 export const SECTIONS = [
   { id: 'journal', name: 'Journal', color: '#5cc8ff', title: 'Title, if it has one', body: 'What happened today?', about: 'Days, opinions, things you are working through.' },
@@ -25,7 +26,7 @@ export function blank(section = 'journal') {
 
 /* ---------- file format: markdown with a small header, readable by Obsidian ---------- */
 
-const KEYS = ['title', 'section', 'date', 'tags', 'place', 'media', 'links', 'albums', 'trip', 'up', 'pgn', 'source', 'look', 'share', 'created', 'updated'];
+const KEYS = ['title', 'section', 'date', 'when', 'tags', 'place', 'places', 'media', 'links', 'albums', 'trip', 'at', 'up', 'pgn', 'source', 'look', 'share', 'created', 'updated'];
 export function toFile(e) {
   const head = KEYS.filter((k) => e[k] !== undefined && e[k] !== null).map((k) => `${k}: ${JSON.stringify(e[k])}`);
   return `---\n${head.join('\n')}\n---\n${e.body}`;
@@ -46,11 +47,14 @@ export function fromFile(id, text) {
     if (k === 'links') { if (!Array.isArray(v)) continue; v = [...new Set(v.filter((x) => isId(String(x))))]; }
     if (k === 'albums') { if (!Array.isArray(v)) v = [v]; v = [...new Set(v.map((x) => cleanAlbum(String(x))).filter(Boolean))]; }
     if ((k === 'trip' || k === 'up') && (!isId(String(v)) || v === id)) continue;
+    if (k === 'places') { v = cleanPlaces(v); if (!v.length) continue; }
+    if (k === 'when') { v = String(v); if (!isWhen(v)) continue; }
+    if (k === 'at') v = String(v);
     if (k === 'title' || k === 'pgn' || k === 'source') v = String(v);
     if (k === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
     e[k] = v;
   }
-  e.section = sectionOf(e.section).id;
+  e.section = sectionOf(e.section).id; if (e.when && !e.date.startsWith(e.when)) e.date = `${e.when}-01-01`.slice(0, 10);
   e.media = e.media.filter((f) => f && typeof f.file === 'string' && /^media\/[\w.-]+$/.test(f.file));
   return e;
 }
@@ -71,6 +75,7 @@ export const linksOf = (e) => [...new Set([...e.body.matchAll(LINK)].map((m) => 
 export function nameOf(e) {
   if (e.title.trim()) return e.title.trim();
   if (e.section === 'travel' && e.place?.name) return e.place.name;
+  if (e.places?.length) return e.places.slice(0, 3).map((p) => p.name).join(', ');
   const line = plain(e.body).split('\n').find((l) => l.trim());
   if (line) { const s = line.trim(); return s.length > 60 ? s.slice(0, 57).trimEnd() + '…' : s; }
   return e.place?.name || (e.media.length ? (/^audio/.test(e.media[0].type) ? e.media[0].name || 'Recording' : 'Photo') : 'Untitled');
@@ -86,7 +91,7 @@ export function search(list, query) {
   const hits = [];
   for (const e of list) {
     const tags = tagsOf(e).map(fold), name = fold(nameOf(e));
-    const rest = fold([plain(e.body), e.place?.name || '', e.place?.in || '', sectionOf(e.section).name, e.date, ...(e.albums || [])].join('\n'));
+    const rest = fold([plain(e.body), e.place?.name || '', e.place?.in || '', sectionOf(e.section).name, e.date, ...(e.albums || []), ...allPlaces(e).map((p) => p.name)].join('\n'));
     let score = 0;
     const ok = words.every((w) => {
       if (w[0] === '#') { const t = w.slice(1); const hit = tags.some((x) => x === t || x.startsWith(t)); score += 2; return hit; }
@@ -117,7 +122,7 @@ const tied = (a, b) => (a.links || []).includes(b.id);
 // Everything joined to an entry, from either side: connections first, then [[names]] in the writing.
 export function connected(list, e) {
   const out = (e.links || []).map((id) => list.find((o) => o.id === id)).filter(Boolean);
-  const more = [...list.filter((o) => tied(o, e)).sort(newest), ...linksOf(e).map((n) => findByName(list, n)).filter(Boolean), ...backlinks(list, e)];
+  const more = [...list.filter((o) => tied(o, e)).sort(newest), ...linksOf(e).map((n) => findByName(list, n)).filter(Boolean), ...backlinks(list, e), ...(e.section === 'photos' ? list.filter((o) => allPlaces(o).some((p) => p.photos?.includes(e.id))) : [])];
   return [...new Set([...out, ...more])].filter((o) => o.id !== e.id);
 }
 // When a piece gets a new name, the [[old name]] in other pieces should follow. Returns the pieces to save.
@@ -138,6 +143,9 @@ export function albumsOf(list) {
 export const tripOf = (list, e) => (e.section === 'travel' && e.trip && list.find((o) => o.id === e.trip && o.section === 'travel' && o.id !== e.id)) || null;
 export const tripsOf = (list) => list.filter((e) => e.section === 'travel' && !tripOf(list, e));
 export const momentsOf = (list, id) => list.filter((e) => e.section === 'travel' && e.trip === id && e.id !== id).sort(byTime);
+// Where a moment happened: its own pin, or the place in the trip it belongs to.
+export const spotOf = (list, e) => placeAt(tripOf(list, e), e.at);
+export const whereOf = (list, e) => (Number.isFinite(e.place?.lat) ? e.place : spotOf(list, e)) || null;
 // Rabbit holes are trees: each room knows the one above it. A loop made by two devices at once is cut, not followed.
 export function warren(list) {
   const rooms = new Map(list.filter((e) => e.section === 'rabbit').map((e) => [e.id, { e, up: null, kids: [], depth: 0, root: null }]));

@@ -2,19 +2,20 @@
 import { sky } from '../sky.js';
 import { h, ui, go } from '../universe.js';
 import * as store from './store.js';
-import { SECTIONS, sectionOf, blank, tagsOf, nameOf, linksOf, findByName, connected, renamed, newest, search, tagCounts, plain, cleanTag, cleanAlbum, albumsOf, isPhoto, tripOf, tripsOf, momentsOf, warren, below, fold, isId, today } from './text.js';
+import { SECTIONS, sectionOf, blank, tagsOf, nameOf, linksOf, findByName, connected, renamed, newest, search, tagCounts, plain, cleanTag, cleanAlbum, albumsOf, isPhoto, tripOf, tripsOf, momentsOf, spotOf, whereOf, warren, below, fold, isId, today } from './text.js';
 import { sectionScene, eye, lookOf, mark, world, tunnel } from './looks.js';
 import * as cities from './cities.js';
 import { room, P, calm, fill, day, svg, sigil, said, steps, paintBar, bar, tagLink, thumb, row, rows, fading, unfade, article } from './ui.js';
 import { photosPage, trayPage, around, split, addPhotos } from './photos.js';
-import { travelPage, tripPage } from './travel.js';
+import { travelPage, tripPage, newTripPage, listPage, exampleTrip, examplePage, whenPicker, sharedTrip } from './travel.js';
+import { allPlaces, placeAt } from './places.js';
 import { globePage, lightUp, MAP } from './globe.js';
 import { holesPage, roomPage, webPage, sharedHole, sourceOf, mine } from './rabbit.js';
 import { pick, connectTo } from './link.js';
 
 /* ---------- which page ---------- */
 
-export async function plan([top, a, b, c]) {
+export async function plan([top, a, b, c, d]) {
   if (top === 's') return sharedPage(a, b, c);
   let open = false, trouble = null;
   try { open = await store.resume(); } catch (e) { trouble = e; }
@@ -30,18 +31,19 @@ export async function plan([top, a, b, c]) {
   if (a === 'photos') return photosPage(b === 'album' && c ? decodeURIComponent(c) : '');
   if (a === 'new' && b === 'photos') return { redirect: `${P}/photos/add` };
   if (a === 'chess' || (a === 'new' && b === 'chess') || (a === 'e' && store.entry(b)?.section === 'chess')) { const m = await import('./chess.js'); return a === 'e' ? m.gamePage(b, { actions, connections }) : a === 'new' || b === 'new' ? m.newGamePage() : m.chessPage(); }
-  if (a === 'travel') return travelPage();
-  if (a === 'globe') return globePage(b, c);
+  if (a === 'travel') return b === 'list' ? listPage() : travelPage();
+  if (a === 'globe') return globePage(b, c, d);
   if (a === 'rabbit') return holesPage();
   if (a === 'hole') return roomPage(sourceOf(b), b, { actions });
   if (a === 'web') return webPage(b ? sourceOf(b) : mine(), b);
   if (a === 'new') {
+    if (b === 'travel' && !(isId(c || '') && store.entry(c))) return newTripPage();
     const e = blank(b), from = isId(c || '') && store.entry(c);
-    if (from?.section === 'travel' && b === 'travel') Object.assign(e, { trip: from.id, date: momentsOf(store.entries(), from.id).at(-1)?.date || from.date });
+    if (from?.section === 'travel' && b === 'travel') { const before = momentsOf(store.entries(), from.id).at(-1) || from; Object.assign(e, { trip: from.id, date: before.date, ...(before.when ? { when: before.when } : {}), ...(placeAt(from, d) ? { at: d } : {}) }); }
     if (from?.section === 'rabbit' && b === 'rabbit') e.up = from.id;
     await store.keepDraft(e); return { redirect: `${P}/edit/${e.id}` }; }
   if (a === 'edit') return editPage(b);
-  if (a === 'e') { const e = store.entry(b); return e?.section === 'rabbit' ? { redirect: `${P}/hole/${b}` } : e?.section === 'travel' && !tripOf(store.entries(), e) ? tripPage(b, { actions, connections, photosOf: store.shownPhotos }) : entryPage(b); }
+  if (a === 'e') { const e = store.entry(b); if (!e && exampleTrip(b)) return examplePage(exampleTrip(b)); return e?.section === 'rabbit' ? { redirect: `${P}/hole/${b}` } : e?.section === 'travel' && !tripOf(store.entries(), e) ? tripPage(b, { actions, connections, photosOf: store.shownPhotos }, c) : entryPage(b); }
   if (SECTIONS.some((s) => s.id === a)) return sectionPage(a);
   return { redirect: P };
 }
@@ -120,7 +122,7 @@ function hub() {
   let off;
   const draw = () => {
     ui.setGalaxies('personal', SECTIONS.map((s, i) => ({ key: s.id, name: s.name, about: s.about, color: s.color, href: `${P}/${s.id}`, seed: i * 2 + 40, grow: Math.min(0.5, inSection(s.id).length * 0.02) })));
-    const words = inSection('palabras').filter((e) => e.title), w = words[Math.floor(Date.now() / 3600000) % (words.length || 1)], drafts = store.allDrafts().filter(written), past = store.entries().filter((e) => e.date.slice(5) === today().slice(5) && e.date < today()).sort(newest)[0], years = past && +today().slice(0, 4) - +past.date.slice(0, 4);
+    const words = inSection('palabras').filter((e) => e.title), w = words[Math.floor(Date.now() / 3600000) % (words.length || 1)], drafts = store.allDrafts().filter(written), past = store.entries().filter((e) => !e.when && e.date.slice(5) === today().slice(5) && e.date < today()).sort(newest)[0], years = past && +today().slice(0, 4) - +past.date.slice(0, 4);
     fill('hub', drafts.length > 0 && h('p', {}, 'Unfinished: ', drafts.slice(-2).map((d, i) => [i > 0 && ', ', h('a', { href: `${P}/edit/${d.id}` }, nameOf(d))])), past && h('p', {}, years === 1 ? 'A year ago today: ' : `${years} years ago today: `, h('a', { href: `${P}/e/${past.id}` }, nameOf(past))), w && h('p', {}, h('a', { class: 'word', href: `${P}/e/${w.id}`, lang: 'es' }, w.title)));
   };
   return { group: 'personal', level: 1, scene: eye(), title: 'Personal', tap: () => { location.hash = `${P}/new/journal`; }, show() { steps(['personal'], ['settings', P + '/settings']); bar(); draw(); off = store.onChange(draw); }, leave() { off?.(); } };
@@ -173,22 +175,22 @@ function entryPage(id) {
     const e = store.entry(id);
     if (!e) { if (drawn !== 0) { drawn = 0; fill('page', h('div', { class: 'sky' }), h('p', { class: 'none' }, store.status.state === 'busy' ? 'Looking…' : 'This one is not here. It may have been deleted.')); } return; }
     const list = store.entries(), mine = tagsOf(e), joined = connected(list, e);
-    const same = JSON.stringify([e.title, e.body, e.tags, e.media, e.date, e.place, e.section, e.albums, joined.map((o) => [o.id, o.title])]);   // sharing or a new look must not restart the page or the music
+    const same = JSON.stringify([e.title, e.body, e.tags, e.media, e.date, e.when, e.place, e.at, e.section, e.albums, joined.map((o) => [o.id, o.title])]);   // sharing or a new look must not restart the page or the music
     if (drawn === same) return; drawn = same;
     const near = list.filter((o) => o.id !== e.id && !joined.includes(o)).map((o) => [tagsOf(o).filter((t) => mine.includes(t)).length, o]).filter((x) => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 4).map((x) => x[1]);
     fill('page read' + (e.section === 'photos' ? ' picture' : ''), h('div', { class: 'sky' }), article(e, { url: (f) => store.mediaUrl(f.file, f.type), photos: e.section === 'photos' ? [] : store.shownPhotos(e) }), isPhoto(e) && around(e),
       mine.length > 0 && h('div', { class: 'tags' }, mine.map((t) => tagLink(t))), connections(e), near.length > 0 && h('section', { class: 'near' }, h('h3', {}, 'Same tags'), rows(near)), actions(e));
   };
-  const s = sectionOf(first?.section), there = trip || first?.section === 'travel';
-  return { group: 'sec:' + s.id, level: 2, still: true, scene: there ? world() : lookOf(first || { id }), title: first ? nameOf(first) : 'Not found', pins: there && first.place ? [first.place] : [],
-    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase(), `${P}/${s.id}`], ...(trip ? [[nameOf(trip).slice(0, 30), `${P}/e/${trip.id}`]] : [])); if (trip) bar('', 'travel', { to: `${P}/new/travel/${trip.id}`, label: 'Add a moment' }); else bar('', s.id); if (there) { lightUp(); if (Number.isFinite(first.place?.lat)) sky.face(first.place.lat, first.place.lon, { zoom: 5, hold: true }); } draw(); fading(there ? 0.9 : 0.5, 0.16); off = store.onChange(draw); }, leave() { off?.(); unfade(); } };
+  const s = sectionOf(first?.section), there = trip || first?.section === 'travel', spot = first && spotOf(store.entries(), first), where = first && whereOf(store.entries(), first);
+  return { group: 'sec:' + s.id, level: 2, still: true, scene: there ? world() : lookOf(first || { id }), title: first ? nameOf(first) : 'Not found', pins: there && where ? [where] : [],
+    show() { ui.setGalaxies(null); steps(['personal', P], [s.name.toLowerCase(), `${P}/${s.id}`], ...(trip ? [[nameOf(trip).slice(0, 30), `${P}/e/${trip.id}`]] : []), ...(spot ? [[spot.name.slice(0, 24), `${P}/e/${trip.id}/${spot.key}`]] : [])); if (trip) bar('', 'travel', { to: `${P}/new/travel/${trip.id}${spot ? '/' + spot.key : ''}`, label: 'Add a moment' }); else bar('', s.id); if (there) { lightUp(); if (Number.isFinite(where?.lat)) sky.face(where.lat, where.lon, { zoom: 5, hold: true }); } draw(); fading(there ? 0.9 : 0.5, 0.16); off = store.onChange(draw); }, leave() { off?.(); unfade(); } };
 }
 function actions(e) {
   const note = h('div', { class: 'note', role: 'status' }), say = (...x) => note.replaceChildren(...x.flat(9).filter(Boolean));
   const now = () => store.entry(e.id) || e;
   const shareBox = () => {
     const s = now().share;
-    if (!s) { const n = below(store.entries(), e).length, what = !n ? 'only this piece' : e.section === 'travel' ? 'this trip and its moments' : `this room and the ${n} below it, and can fall through them`; say(h('p', {}, `Anyone with the link will see ${what}: title, date, words, photos and music. Not your tags, places or anything else. You can stop sharing any time.`), h('button', { class: 'go', onclick: make }, 'Make a link')); return; }
+    if (!s) { const n = below(store.entries(), e).length, places = now().places?.length, what = places ? `this trip, its places by name, and the photos${n ? ' and moments' : ''} in it` : !n ? 'only this piece' : e.section === 'travel' ? 'this trip and its moments' : `this room and the ${n} below it, and can fall through them`; say(h('p', {}, `Anyone with the link will see ${what}: title, date, words, photos and music. Not your tags, ${places ? 'pins' : 'places'} or anything else. You can stop sharing any time.`), h('button', { class: 'go', onclick: make }, 'Make a link')); return; }
     const link = store.shareLink(s), box = h('input', { readonly: true, value: link, 'aria-label': 'Link', onfocus: (ev) => ev.target.select() });
     say(h('p', {}, `Shared as it was on ${new Date(s.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`), h('div', { class: 'inline' }, box, h('button', { class: 'go', onclick: async (ev) => { const b = ev.target; try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ url: link }); else { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } } catch (x) { if (x.name !== 'AbortError') box.select(); } } }, 'Copy')),
       h('button', { onclick: make }, 'Share the latest version'), h('button', { onclick: async () => { say(h('p', {}, 'Stopping…')); try { await store.unshare(now()); say(h('p', {}, 'The link no longer works.')); } catch (x) { fail(x); } } }, 'Stop sharing'));
@@ -208,11 +210,11 @@ async function sharedPage(id, code, spot) {
     ui.setGalaxies(null); ui.trail(); ui.foot(h('h1', {}, h('a', { href: '#/' }, 'lucashole'))); fill('page', h('div', { class: 'sky' }), h('p', { class: 'none' }, 'Opening…'));
     try {
       const e = await store.openShared(id || '', code || ''); if (!location.hash.includes(id)) return;
-      const urls = new Map([e, ...(e.parts || [])].flatMap((p) => p.media).map((f) => [f, store.blobUrl(f)])), clean = (p) => ({ ...p, tags: [], body: p.body.replace(/\[\[([^[\]\n]+)\]\]/g, '$1') }), url = (f) => urls.get(f);
+      const urls = new Map([e, ...(e.parts || []), ...allPlaces(e)].flatMap((p) => p.media || []).map((f) => [f, store.blobUrl(f)])), clean = (p) => ({ ...p, tags: [], body: p.body.replace(/\[\[([^[\]\n]+)\]\]/g, '$1') }), url = (f) => urls.get(f);
       if (e.section === 'rabbit') { sent = { id, code, hole: sharedHole({ ...e, parts: e.parts || [] }, id, code, urls) }; return go(); }
       sky.morph(e.section === 'travel' ? world() : lookOf(e)); if (e.title) document.title = `${e.title} · lucashole`;
       if (e.pgn) { const m = await import('./chess.js'); sky.morph(m.chessScene); sky.dim(0.14); return fill('page game', m.boardView({ pgn: e.pgn, body: clean(e).body, editable: false, head: h('header', {}, e.title && h('h2', {}, e.title), h('p', { class: 'when' }, day(e.date, true))) })); }
-      fill('page read', h('div', { class: 'sky' }), article(clean(e), { shared: true, url }), (e.parts || []).map((p) => h('div', { class: 'moment' }, h('p', { class: 'small' }, day(p.date, true)), article(clean(p), { shared: true, url, small: true })))); fading(0.5, 0.16);
+      fill('page read', h('div', { class: 'sky' }), article(clean(e), { shared: true, url }), e.section === 'travel' && sharedTrip(e, url, clean)); fading(0.5, 0.16);
     } catch (x) { const p = h('p', { class: 'none' }); said(p, x); fill('page', h('div', { class: 'sky' }), p); }
   }, leave: unfade };
 }
@@ -247,7 +249,7 @@ function editPage(id) {
   const takeTags = () => { const t = tagBox.value.split(/[,\n]+/).map(cleanTag).filter(Boolean); if (!t.length) return; e.tags = [...new Set([...e.tags, ...t])]; tagBox.value = ''; paintTags(); touch(); };
   tagBox.addEventListener('input', () => { if (tagBox.value.includes(',')) takeTags(); }); tagBox.addEventListener('change', takeTags); tagBox.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); takeTags(); } });
 
-  const date = h('input', { type: 'date', id: 'date', value: e.date, onchange: () => { if (date.value) { e.date = date.value; touch(); } } });
+  const date = e.section === 'travel' || e.when ? whenPicker(e, (w) => { Object.assign(e, w); touch(); }, 'date') : h('input', { type: 'date', id: 'date', value: e.date, onchange: () => { if (date.value) { e.date = date.value; touch(); } } });
   const where = placePicker(e, touch), files = h('div', { class: 'files' }), busy = h('span', { role: 'status' });
   const paintFiles = () => files.replaceChildren(...e.media.map((f) => h('div', {}, f.thumb ? thumb(f) : h('span', { class: 'name' }, f.name || f.type), h('button', { type: 'button', 'aria-label': `Remove ${f.name || 'file'}`, onclick: () => { e.media = e.media.filter((x) => x !== f); paintFiles(); touch(); } }, 'Remove'))));
   // Pictures become photos of their own, connected to this. Music and video stay inside it.
@@ -265,23 +267,27 @@ function editPage(id) {
   const drop = (ev) => { if (!ev.dataTransfer?.types.includes('Files')) return; ev.preventDefault(); if (ev.type === 'drop') add([...ev.dataTransfer.files]); };
 
   const kinds = h('fieldset', { class: 'kinds' }, h('legend', { class: 'hide' }, 'Where it goes'), SECTIONS.filter((s) => !['photos', 'chess'].includes(s.id) || s.id === e.section).map((s) => h('label', { style: `--c:${s.color}` }, h('input', { type: 'radio', name: 'kind', value: s.id, checked: s.id === e.section, onchange: () => { e.section = s.id; words2(); touch(); } }), h('span', {}, s.name))));
-  const words2 = () => { const s = sectionOf(e.section); title.placeholder = s.title; body.placeholder = s.body; where.hidden = !['travel', 'photos'].includes(e.section) && !e.place; part.replaceChildren(...belongs()); if (e.trip && e.section === 'travel') { title.placeholder = 'What was it?'; body.placeholder = 'What happened?'; } if (e.up && e.section === 'rabbit') title.placeholder = 'What is down here?'; title.lang = e.section === 'palabras' ? 'es' : ''; };
+  const words2 = () => { const s = sectionOf(e.section); title.placeholder = s.title; body.placeholder = s.body; where.hidden = !['travel', 'photos'].includes(e.section) && !e.place || !!e.places && !e.place?.name || (e.section === 'travel' && !!e.at && !e.place); part.replaceChildren(...belongs()); if (e.trip && e.section === 'travel') { title.placeholder = 'What was it?'; body.placeholder = 'What happened?'; } if (e.up && e.section === 'rabbit') title.placeholder = 'What is down here?'; title.lang = e.section === 'palabras' ? 'es' : ''; };
   // Which trip a moment is from, or which room this one is under.
   const part = h('div', { class: 'part' });
   const belongs = () => {
-    const list = store.entries(), sel = (label, first, options, key) => [h('label', { for: 'part-of' }, label), h('select', { id: 'part-of', onchange: (ev) => { if (ev.target.value) e[key] = ev.target.value; else delete e[key]; words2(); touch(); } }, h('option', { value: '' }, first), options.map((o) => h('option', { value: o.id, selected: o.id === e[key] }, '\u00a0'.repeat((o.in || 0) * 3) + nameOf(o.e || o))))];
-    if (e.section === 'travel' && !momentsOf(list, id).length) { const t = tripsOf(list).filter((x) => x.id !== id).sort(newest); return t.length ? sel('Part of', 'A trip of its own', t, 'trip') : []; }
+    const list = store.entries(), sel = (label, first, options, key) => [h('label', { for: 'part-of' }, label), h('select', { id: 'part-of', onchange: (ev) => { if (ev.target.value) e[key] = ev.target.value; else delete e[key]; if (key === 'trip') delete e.at; words2(); touch(); } }, h('option', { value: '' }, first), options.map((o) => h('option', { value: o.id, selected: o.id === e[key] }, '\u00a0'.repeat((o.in || 0) * 3) + nameOf(o.e || o))))];
+    if (e.section === 'travel' && !momentsOf(list, id).length && !e.places) {
+      const t = tripsOf(list).filter((x) => x.id !== id).sort(newest), spots = allPlaces(store.entry(e.trip)), own = !!e.place;
+      return [...(t.length ? sel('Part of', 'A trip of its own', t, 'trip') : []), ...(spots.length ? [h('label', { for: 'at-place' }, 'At'), h('select', { id: 'at-place', onchange: (ev) => { if (ev.target.value) e.at = ev.target.value; else delete e.at; words2(); touch(); } }, h('option', { value: '' }, 'No place in particular'), store.entry(e.trip).places.flatMap((p) => [[p, 0], ...(p.spots || []).map((s) => [s, 1])]).map(([p, n]) => h('option', { value: p.key, selected: p.key === e.at }, '\u00a0'.repeat(n * 3) + p.name)))] : []), ...(e.at && !own ? [h('button', { type: 'button', class: 'join', onclick: () => { where.hidden = false; where.querySelector('input').focus(); } }, 'Pin the exact spot')] : [])];
+    }
     if (e.section === 'rabbit') { const under = new Set([id, ...(kept ? below(list, kept).map((x) => x.id) : [])]), t = warren(list).roots.flatMap((r) => r.order).filter((r) => !under.has(r.e.id)).map((r) => ({ id: r.e.id, e: r.e, in: r.depth })); return t.length ? sel('Down from', 'Nothing, this opens a new hole', t, 'up') : []; }
     return [];
   };
   const finish = async () => {
     takeTags(); await adding; e.title = e.title.trim(); e.body = e.body.replace(/\s+$/, '');
-    if (e.section !== 'travel') delete e.trip; if (e.section !== 'rabbit') delete e.up;
+    if (e.section !== 'travel') delete e.trip; if (!e.trip) delete e.at; if (e.section !== 'rabbit') delete e.up;
     if (!written(e) && !e.place) { said(note, { code: 1, message: 'There is nothing here to save yet.' }); return; }
     done = true; clearTimeout(timer);
     try {
       const was = store.entry(id), moved = was ? renamed(store.entries(), id, nameOf(was), nameOf(e)) : []; for (const o of moved) await store.save(o, { quiet: true });
-      await store.save({ ...e, share: was?.share }); location.replace(e.section === 'rabbit' ? `${P}/hole/${id}` : `${P}/e/${!was && e.trip ? e.trip : id}`); } catch (x) { done = false; said(note, x.name === 'QuotaExceededError' ? { code: 1, message: 'This device is out of storage for the site.' } : x); }
+      if (was?.when && (was.when !== e.when || was.date !== e.date)) for (const o of store.entries().filter((x) => x.when === was.when && (x.trip === id || allPlaces(was).some((p) => p.photos?.includes(x.id))))) await store.save({ ...o, date: e.date, when: e.when }, { quiet: true });     // "sometime in 2014" follows the trip
+      await store.save({ ...e, share: was?.share }); location.replace(e.section === 'rabbit' ? `${P}/hole/${id}` : `${P}/e/${!was && e.trip ? e.trip + (e.at ? '/' + e.at : '') : id}`); } catch (x) { done = false; said(note, x.name === 'QuotaExceededError' ? { code: 1, message: 'This device is out of storage for the site.' } : x); }
   };
   const keys = (ev) => { if ((ev.ctrlKey || ev.metaKey) && (ev.key === 's' || ev.key === 'Enter')) { ev.preventDefault(); finish(); } };
   const s = sectionOf(e.section);

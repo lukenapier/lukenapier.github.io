@@ -1,6 +1,7 @@
 // The private part. Entries are markdown files in a private GitHub repo that only the owner's key can open.
 // On the device, the key and every cached file are encrypted with the owner's passphrase.
 import { toFile, fromFile, newId, nameOf, isId, isPhoto, connected, below } from './text.js';
+import { allPlaces } from './places.js';
 import { takenAt } from './exif.js';
 
 const API = 'https://api.github.com';
@@ -306,7 +307,10 @@ export async function connect(a, b, on = true) {
   const A = entry(a), B = entry(b); if (!A || !B || a === b) return;
   const has = (x, id) => (x.links || []).includes(id), without = (x, id) => ({ ...x, links: x.links.filter((i) => i !== id) });
   if (on) { if (!has(A, b) && !has(B, a)) await save({ ...A, links: [...(A.links || []), b] }); return; }
-  if (has(A, b)) await save(without(A, b)); if (has(B, a)) await save(without(B, a));
+  for (const [x, id] of [[a, b], [b, a]]) {
+    let e = entry(x); if (has(e, id)) await save(e = without(e, id));
+    const out = (p) => ({ ...p, photos: p.photos?.filter((i) => i !== id), spots: p.spots?.map(out) }); if (allPlaces(e).some((p) => p.photos?.includes(id))) await save({ ...e, places: e.places.map(out) });     // a photo shown at a place on a trip
+  }
 }
 export async function remove(id) {
   const r = recs.get(id); if (!r) return;
@@ -366,13 +370,14 @@ export function mediaUrl(path, type) {
 /* ---------- sharing one piece ---------- */
 // A locked copy goes into an unlisted gist. The key only exists in the link, after the #, which browsers never send.
 
-// Connected photos go along, and so do a trip's moments and the rooms of a rabbit hole. Tags, places and other connections stay home.
+// Connected photos go along, and so do a trip's moments and the rooms of a rabbit hole. A trip's places go by name, without their pins. Tags and other connections stay home.
 export const shownPhotos = (e) => connected(entries(), e).filter(isPhoto);
 async function piece(e, known) {
   const media = [], take = async (f, name) => { media.push({ type: f.type, w: f.w, h: f.h, name, data: b64(await mediaBytes(f.file)) }); };
   for (const f of e.media) await take(f, /^audio/.test(f.type) ? f.name : undefined);
   if (e.section !== 'photos') for (const p of shownPhotos(e)) for (const f of p.media.filter((x) => x.thumb)) await take(f, p.title.trim() || undefined);
-  return { title: e.title, body: e.body, section: e.section, date: e.date, look: e.look ?? null, pgn: e.pgn, seed: e.id, up: known.has(e.up) ? e.up : undefined, links: known.size > 1 ? connected(entries(), e).map((o) => o.id).filter((id) => known.has(id)) : undefined, media };
+  const spots = async (list) => { const out = []; for (const p of list) { const o = { key: p.key, name: p.name, maybe: p.maybe, media: [] }; for (const id of p.photos || []) for (const f of entry(id)?.media.filter((x) => x.thumb) || []) { await take(f, entry(id).title.trim() || undefined); o.media.push(media.pop()); } if (p.spots) o.spots = await spots(p.spots); out.push(o); } return out; };
+  return { title: e.title || (e.places ? nameOf(e) : ''), body: e.body, section: e.section, date: e.date, when: e.when, at: e.at, places: e.places && await spots(e.places), look: e.look ?? null, pgn: e.pgn, seed: e.id, up: known.has(e.up) ? e.up : undefined, links: known.size > 1 ? connected(entries(), e).map((o) => o.id).filter((id) => known.has(id)) : undefined, media };
 }
 export async function share(e) {
   const rest = below(entries(), e), known = new Set([e.id, ...rest.map((x) => x.id)]), parts = [];

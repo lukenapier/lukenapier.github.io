@@ -8,6 +8,7 @@
   - `personal/world.bin` is coastlines, borders and US state lines from [Natural Earth](https://www.naturalearthdata.com/) and the US Census, packed by `tools/pack-map.mjs`. The globe draws it with the towns as lights. No map server is ever asked, so nobody learns where you look.
   - Chess games keep their moves, side lines and notes as standard PGN. Importing asks lichess.org; replaying and analysing do not.
   - Photos are entries of their own with names, tags and `albums`. Anything joins to anything through `links` (ids, counted from both sides) or `[[names]]`. A travel moment names its `trip`; a room in a rabbit hole names the one above it in `up`.
+  - A trip keeps its `places` in its header, each with its own `spots`, pins and photo ids; a moment says which one it was `at`. `when` is there only if the day is not known ("2014"). `personal/places.js` reads pasted lists, and `cities.js` matches names even when misspelled.
   - `sw.js` keeps an offline copy on devices where the private part is set up. A new file the page needs must be added to its list.
 - `/wheelbite/`: the electric longboard builder. See its own README.
 
