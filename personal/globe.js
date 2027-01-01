@@ -101,7 +101,9 @@ export function lens(cam, w, ht) {
 /* ---------- the globe you steer ---------- */
 
 let left = null;      // where you left the globe
-const PINS = ['near', 'all', 'none'], pinsNow = () => { try { const v = localStorage.getItem('globe-pins'); return PINS.includes(v) ? v : 'near'; } catch { return 'near'; } };
+// What the globe shows, kept on this device. The first choice is the one you start with.
+const SHOWS = { pins: [['near', 'grouped'], ['all', 'every one, glowing'], ['none', 'hidden']], names: [['mine', 'my places'], ['all', 'towns too'], ['none', 'hidden']] };
+const shown = (k) => { let v; try { v = localStorage.getItem('globe-' + k); } catch { /* the usual, then */ } return SHOWS[k].some((o) => o[0] === v) ? v : SHOWS[k][0][0]; };
 // mode: '' to wander, 'at' to start on an entry or one of its places, 'pin' to choose the spot for a draft, 'place' to choose it for a place in a trip.
 export function globePage(mode = '', id = '', key = '') {
   const draft = mode === 'pin' && isId(id) ? store.draft(id) || store.entry(id) : null, fix = mode === 'place' ? placeAt(store.entry(id), key) : null, start = mode === 'at' || fix ? store.entry(id) : null; let stop = () => {};
@@ -113,7 +115,7 @@ export function globePage(mode = '', id = '', key = '') {
   }, leave() { stop(); } };
 }
 function explore({ draft, start, fix, key }) {
-  const roam = !draft && !fix; let show2 = pinsNow();
+  const roam = !draft && !fix; let show2 = shown('pins'), names = roam ? shown('names') : 'all';      // picking a spot, you need the towns to aim by
   const c = h('canvas', { class: 'over', tabindex: '0', role: 'application', 'aria-label': 'Globe. Drag to turn, pinch or scroll to zoom, press to choose a spot. Arrow keys and plus and minus work too.' }), g = c.getContext('2d'), card = h('section', { class: 'spot', hidden: true, 'aria-live': 'polite' });
   const now = sky.camera(), cam = { lat: Math.max(-85, Math.min(85, -now.pitch / RAD)), lon: ((-now.yaw / RAD + 180) % 360 + 360) % 360 - 180, zoom: now.zoom };
   let w = 0, ht = 0, fly = null, spin = [0, 0], book = null, order = null, unit = null, tags = [], tagAt = 0, mark = null, pins = [], groups = [], off, moved = 0, last = [], dirty = true;
@@ -167,7 +169,7 @@ function explore({ draft, start, fix, key }) {
     const W = skyEl.clientWidth, H = skyEl.clientHeight; if (W !== w || H !== ht || !c.width) { w = W; ht = H; const d = Math.min(2, devicePixelRatio || 1); c.width = w * d; c.height = ht * d; c.style.height = ht + 'px'; }
     const k = c.width / w, L = lens(cam, w, ht); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, ht);
     const every = show2 === 'all', gap = every ? 12 : 26, far = []; groups = []; if (show2 !== 'none') for (const p of pins) { const [x, y, d] = L.put(p.d); if (every && d < 0.34) { if (Math.hypot(x - w / 2, y - ht / 2) < w * 2) far.push([x, y, p]); continue; } if (d < 0.34 || x < -40 || y < -40 || x > w + 40 || y > ht + 40) continue; const near = groups.find((q) => Math.hypot(q.x - x, q.y - y) < (q.list[0].face && !every ? 40 : gap)); if (near) near.list.push(p); else groups.push({ x, y, list: [p] }); }
-    if (performance.now() - tagAt > 140) name(L); else setTimeout(touch, 150);
+    if (names !== 'all') { tags = []; } else if (performance.now() - tagAt > 140) name(L); else setTimeout(touch, 150);
     g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineJoin = 'round';
     for (const i of tags) { const [x, y, d] = L.put([unit[i * 3], unit[i * 3 + 1], unit[i * 3 + 2]]); if (d < 0.4) continue; const big = lights[i * 3 + 2] > 40; g.font = `${big ? 14 : 13}px system-ui, sans-serif`; g.globalAlpha = Math.min(1, (d - 0.38) * 5); g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,1,4,.85)'; const t = book.name(i); g.strokeText(t, x + 8, y); g.fillStyle = big ? '#f2eee6' : '#bdb8c6'; g.fillText(t, x + 8, y); } g.globalAlpha = 1;
     // A trip is drawn as the hops between its moments, each one lifting off the ground a little.
@@ -175,7 +177,7 @@ function explore({ draft, start, fix, key }) {
       const dot = Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]), an = Math.acos(dot); if (an < 1e-7) continue; g.strokeStyle = '#ff6ab0'; g.lineWidth = 1.8; g.setLineDash([3, 5]); g.beginPath(); let pen = false;
       for (let i = 0; i <= 28; i++) { const f = i / 28, m = Math.sin((1 - f) * an) / Math.sin(an), n = Math.sin(f * an) / Math.sin(an), [x, y, d] = L.put([a[0] * m + b[0] * n, a[1] * m + b[1] * n, a[2] * m + b[2] * n], 1 + 0.22 * an * Math.sin(Math.PI * f)); if (d < 0.25) { pen = false; continue; } pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; } g.stroke(); g.setLineDash([]);
     }
-    const said = []; const call = (t, x, y) => { const wide = t.length * 8; if (said.some((o) => Math.abs(o[1] - y) < 17 && x < o[0] + o[2] && x + wide > o[0])) return; said.push([x, y, wide]); g.font = '600 14px system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#020104'; g.strokeText(t, x, y); g.fillStyle = '#fff'; g.fillText(t, x, y); };
+    const said = []; const call = (t, x, y) => { if (names === 'none') return; const wide = t.length * 8; if (said.some((o) => Math.abs(o[1] - y) < 17 && x < o[0] + o[2] && x + wide > o[0])) return; said.push([x, y, wide]); g.font = '600 14px system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = '#020104'; g.strokeText(t, x, y); g.fillStyle = '#fff'; g.fillText(t, x, y); };
     // Every pin at once: each one its own light, and the ones behind the world shining faintly through it.
     if (every) {
       g.globalCompositeOperation = 'lighter'; for (const [x, y, p] of far) { g.globalAlpha = 0.3; g.drawImage(ember(hue(p)), x - 9, y - 9, 18, 18); }
@@ -245,8 +247,8 @@ function explore({ draft, start, fix, key }) {
   const list = roam && tripList({ fly: (t, f) => { if (phone.matches) slide(false); go(f[0], f[1], Math.max(1.2, f[2] * 1.3)); } }), drawer = roam && h('section', { class: 'drawer', id: 'trips', 'aria-label': 'Your trips', hidden: true }), pill = roam && h('button', { type: 'button', class: 'pill', 'aria-expanded': 'false', 'aria-controls': 'trips', onclick: () => slide(drawer.hidden) }, 'Trips');
   function slide(open) { if (!roam || drawer.hidden === !open || (!open && !phone.matches && ptr.size)) return; drawer.hidden = !open; pill.setAttribute('aria-expanded', String(open)); if (open) hush(); }
   if (roam) {
-    const pick = h('select', { id: 'pins-shown', onchange: () => { show2 = pick.value; try { localStorage.setItem('globe-pins', show2); } catch { /* only for now, then */ } touch(); } }, [['near', 'grouped'], ['all', 'every one, glowing'], ['none', 'hidden']].map(([v, t]) => h('option', { value: v, selected: v === show2 }, t)));
-    drawer.append(h('button', { type: 'button', class: 'grab', 'aria-label': 'Close your trips', onclick: () => slide(false) }), list, h('p', { class: 'pins-row' }, h('label', { for: 'pins-shown' }, 'Pins'), pick), credit()); let grab = 0;
+    const choice = (k, label, set) => { const now = shown(k), el = h('select', { id: `${k}-shown`, onchange: () => { set(el.value); try { localStorage.setItem('globe-' + k, el.value); } catch { /* only for now, then */ } touch(); } }, SHOWS[k].map(([v, t]) => h('option', { value: v, selected: v === now }, t))); return [h('label', { for: el.id }, label), el]; };
+    drawer.append(h('button', { type: 'button', class: 'grab', 'aria-label': 'Close your trips', onclick: () => slide(false) }), list, h('p', { class: 'pins-row' }, choice('pins', 'Pins', (v) => { show2 = v; }), choice('names', 'Names', (v) => { names = v; })), credit()); let grab = 0;
     drawer.addEventListener('touchstart', (ev) => { grab = drawer.scrollTop <= 0 ? ev.touches[0].clientY : Infinity; }, { passive: true }); drawer.addEventListener('touchend', (ev) => { if (ev.changedTouches[0].clientY - grab > 60) slide(false); }, { passive: true });
     const seek = room.querySelector('.seek'), glass = h('button', { type: 'button', class: 'glass', onclick: () => { seek.classList.add('open'); box.focus(); } }, 'Fly to');
     seek.classList.add('folds'); seek.prepend(glass); box.addEventListener('blur', () => setTimeout(() => { if (!box.value.trim()) seek.classList.remove('open'); }, 200)); room.append(pill, drawer); if (!start && innerWidth > 1000) { drawer.hidden = false; pill.setAttribute('aria-expanded', 'true'); }
