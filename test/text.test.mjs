@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toFile, fromFile, blank, tagsOf, linksOf, nameOf, search, backlinks, blocks, inline, plain, isVerse, isId, cleanTag, tagCounts } from '../personal/text.js';
 import { qr } from '../personal/qr.js';
-import { land, CITIES, W } from '../personal/land.js';
+import fs from 'node:fs';
+import { land, W } from '../personal/land.js';
+import { open, spots, SPOTS, FILE } from '../personal/cities.js';
+const book = open(fs.readFileSync(new URL('../personal/cities.txt', import.meta.url), 'utf8')), top = (q) => book.find(q)[0];
 const make = (o) => ({ ...blank('journal'), ...o });
 
 test('an entry survives being written to a file and read back', () => {
@@ -46,8 +49,8 @@ test('the map knows land from sea, and cities sit on or next to land', () => {
   const g = land(), at = (lat, lon) => g[Math.floor((lat + 90) / 2) * W + Math.floor((lon + 180) / 2)];
   for (const [lat, lon] of [[40, -100], [-10, -55], [48, 5], [25, 10], [60, 100], [-25, 135]]) assert.equal(at(lat, lon), 255, `${lat},${lon}`);
   for (const [lat, lon] of [[30, -40], [0, -150], [-30, 80], [35, 18]]) assert.equal(at(lat, lon), 0, `${lat},${lon}`);
-  const islands = /Tenerife|Easter|Galápagos|Honolulu|Maui|Fiji|Tahiti|Mallorca|San Juan|Santorini|Zanzibar/;
-  for (const c of CITIES) { let near = false; for (let y = -4; y <= 4; y += 2) for (let x = -4; x <= 4; x += 2) near ||= !!at(Math.max(-89, Math.min(89, c.lat + y)), ((c.lon + x + 540) % 360) - 180); assert.ok(near || islands.test(c.name), c.name); }
+  for (const c of SPOTS) assert.ok(Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180, c.name);
+  let dry = 0; const some = ['Madrid', 'Denver', 'Nairobi', 'Delhi', 'Warsaw', 'Brasilia', 'Chicago', 'Riyadh', 'Alice Springs', 'Novosibirsk'].map(top); for (const c of some) if (!at(c.lat, c.lon)) dry++; assert.equal(dry, 0);
 });
 
 // Reads a code the way a scanner does: format bits, unmask, collect, check the error correction, decode.
@@ -68,3 +71,17 @@ function read(m) {
   return Buffer.from(Array.from({ length: len }, (_, i) => parseInt(s.slice(4 + cb + i * 8, 12 + cb + i * 8), 2))).toString();
 }
 test('phone codes read back exactly', () => { for (const len of [26, 45, 100, 150, 250, 300, 350]) { const t = 'https://lukenapier.github.io/#/pair/'.padEnd(len, 'aZ9_-').slice(0, len); assert.equal(read(qr(t)), t); } });
+test('any city can be found, whatever the accents, and lands in the right spot', () => {
+  const near = (q, lat, lon, where) => { const c = top(q); assert.ok(c && Math.hypot(c.lat - lat, c.lon - lon) < 0.3, `${q}: ${JSON.stringify(c)}`); if (where) assert.match(c.in, where); };
+  assert.ok(book.total > 230000);
+  near('madrid', 40.42, -3.7, /Spain/); near('São Paulo', -23.55, -46.63, /Brazil/); near('sao paulo', -23.55, -46.63); near('lodz', 51.77, 19.47); near('SEVILLE', 37.38, -5.97, /Spain/); near('xian', 34.26, 108.93);
+  near('new york', 40.71, -74, /New York, United States/); near('springfield, illinois', 39.8, -89.64); near('springfield oregon', 44.05, -123.02); near('cordoba, spain', 37.89, -4.77); near('calgary', 51.05, -114.07, /Alberta/); near('hobart', -42.88, 147.33, /Tasmania/); near('suva', -18.14, 178.44, /Fiji/); near('ushuaia', -54.8, -68.3); near('hong kong', 22.28, 114.17);
+  assert.ok(!book.find('new york').some((c) => c.name === 'Jakarta')); assert.ok(book.find('sa').some((c) => c.name === 'São Paulo')); assert.ok(!book.find('sa').some((c) => c.name === 'Jakarta'));
+  for (const q of ['', 'a', '  ', ',', 'zzzzqq', '[[', '\\', 'x, y']) assert.ok(Array.isArray(book.find(q)), q);
+  assert.equal(spots('machu')[0].name, 'Machu Picchu'); assert.equal(spots('chichen')[0].lat, 20.68);
+});
+test('the offline copy includes every file the page needs', () => {
+  const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), dir = new URL('../personal/', import.meta.url);
+  for (const n of [...fs.readdirSync(dir).filter((x) => x.endsWith('.js')).map((x) => '/personal/' + x), '/sky.js', '/universe.js', '/style.css']) assert.ok(sw.includes(`'${n}'`), n);
+  assert.match(FILE, /^\/personal\/cities\.txt\?v=[0-9a-f]{8}$/);
+});

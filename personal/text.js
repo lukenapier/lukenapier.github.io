@@ -82,7 +82,7 @@ export function search(list, query) {
   const hits = [];
   for (const e of list) {
     const tags = tagsOf(e).map(fold), name = fold(nameOf(e));
-    const rest = fold([plain(e.body), e.place?.name || '', sectionOf(e.section).name, e.date].join('\n'));
+    const rest = fold([plain(e.body), e.place?.name || '', e.place?.in || '', sectionOf(e.section).name, e.date].join('\n'));
     let score = 0;
     const ok = words.every((w) => {
       if (w[0] === '#') { const t = w.slice(1); const hit = tags.some((x) => x === t || x.startsWith(t)); score += 2; return hit; }

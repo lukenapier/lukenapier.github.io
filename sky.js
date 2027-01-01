@@ -558,6 +558,11 @@ canvas.addEventListener('pointerleave', () => { view.pushGoal = 0; });
 
 const OUT = 0.95, IN = 1.5;
 function wear(next) { scene = next; view.tintGoal = 0; }
+function arrive() {
+  trip.swapped = true; trip.t = 0; wear(trip.next); from = to = config(); mix = 1;
+  const n = now(); view.pal = n.pal.map(rgb); view.tilt = n.tilt; view.melt = n.melt; view.pitch = 0; view.yaw = n.yaw; view.shift = 0; view.tint[3] = 0;
+  for (const fn of trip.swaps) fn();
+}
 export const sky = {
   ok: !!gl,
   home: () => !scene,
@@ -565,14 +570,15 @@ export const sky = {
   dive(next, { back = false, swap = () => {} } = {}) {
     if (still.matches || !gl) { wear(next); from = to = config(); mix = 1; swap(); wake(); return; }
     if (trip && !trip.swapped) { trip.next = next; trip.swaps.push(swap); return; }
-    trip = { t: 0, back, next, swaps: [swap], swapped: false };
+    const mine = trip = { t: 0, back, next, swaps: [swap], swapped: false };
+    setTimeout(() => { if (trip === mine && !mine.swapped) arrive(); }, OUT * 1000 + 350);   // the page never waits on a slow or paused animation
   },
   // Same place, different shape.
   morph(next) { if (trip && !trip.swapped) { trip.next = next; return; } wear(next); if (mix >= 1) { from = to; mix = still.matches ? 1 : 0; } to = config(); wake(); },
   galaxies(list) { galaxies = list.map((g) => ({ glow: 0.75, ...g, rgb: rgb(g.color) })); wake(); },
   hover(key) { for (const g of galaxies) g.goal = g.key === key ? 1.5 : 0.75; wake(); },
   pins(list) { pins = list.slice(0, 24); wake(); },
-  act(seconds = 1.2) { if (still.matches || !gl) return Promise.resolve(); return new Promise((done) => { acting = { t: 0, seconds, done }; }); },
+  act(seconds = 1.2) { if (still.matches || !gl) return Promise.resolve(); return new Promise((done) => { acting = { t: 0, seconds, done }; setTimeout(done, seconds * 1000 + 350); }); },
   pulse(v) { view.pulseGoal = v; },
   open(v) { view.openGoal = v ? 1 : 0; wake(); },
   dim(v) { view.dimGoal = v; wake(); },
@@ -657,9 +663,7 @@ function start() {
     if (trip) {
       trip.t += dt;
       if (!trip.swapped && trip.t >= OUT) {
-        trip.swapped = true; trip.t = 0; wear(trip.next); from = to = config(); mix = 1;
-        const n = now(); view.pal = n.pal.map(rgb); view.tilt = n.tilt; view.melt = n.melt; view.pitch = 0; view.yaw = n.yaw; view.shift = 0; view.tint[3] = 0;
-        for (const fn of trip.swaps) fn();
+        arrive();
       }
       if (!trip.swapped) {
         const x = trip.t / OUT; gather = x * x; swirl = 2.4 * x * x;

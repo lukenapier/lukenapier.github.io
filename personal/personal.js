@@ -4,7 +4,7 @@ import { h, ui, go } from '../universe.js';
 import * as store from './store.js';
 import { SECTIONS, sectionOf, blank, tagsOf, nameOf, linksOf, findByName, backlinks, newest, search, tagCounts, isVerse, blocks, plain, cleanTag, fold, today, isId } from './text.js';
 import { sectionScene, eye, lookOf, mark } from './looks.js';
-import { CITIES } from './land.js';
+import * as cities from './cities.js';
 
 const room = document.getElementById('room');
 const P = '#/personal';
@@ -38,6 +38,7 @@ let started = false;
 function ready() {
   if (!started) {
     started = true; let hiddenAt = 0;
+    offline();
     addEventListener('online', () => store.sync());
     document.addEventListener('visibilitychange', async () => {
       if (document.hidden) { hiddenAt = Date.now(); return; }
@@ -46,6 +47,15 @@ function ready() {
     });
     store.onChange(paintBar);
   }
+}
+// From now on this device keeps a copy of the site, so it opens with no connection. Visitors never get this.
+async function offline() {
+  const sw = navigator.serviceWorker; if (!sw) return;
+  try {
+    await sw.register('/sw.js'); await sw.ready;
+    if (!sw.controller) await new Promise((ok) => { sw.addEventListener('controllerchange', ok, { once: true }); setTimeout(ok, 5000); });
+    if (!await caches.match(cities.FILE)) await (await fetch(cities.FILE)).arrayBuffer();     // passing through sw.js is what keeps it
+  } catch (e) { console.warn('No offline copy yet:', e.message); }
 }
 const steps = (...x) => ui.trail(['lucashole', '#/'], ...x);
 
@@ -151,7 +161,8 @@ function sectionPage(id) {
     else if (id === 'palabras') body = h('dl', { class: 'words' }, list.map((e) => h('div', {}, h('dt', { lang: 'es' }, h('a', { href: `${P}/e/${e.id}` }, nameOf(e))), h('dd', {}, plain(e.body).split('\n')[0]))));
     else if (id === 'journal') { const months = new Map(); for (const e of list) { const m = new Date(e.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); months.set(m, [...(months.get(m) || []), e]); } body = [...months].map(([m, l]) => h('section', {}, h('h3', {}, m), rows(l))); }
     else body = rows(list);
-    fill('page list', h('div', { class: 'sky' }), h('h2', { style: `--c:${s.color}` }, s.name), h('p', { class: 'about' }, s.about), chips, body);
+    fill('page list', h('div', { class: 'sky' }), h('h2', { style: `--c:${s.color}` }, s.name), h('p', { class: 'about' }, s.about), chips, body,
+      id === 'travel' && h('p', { class: 'small credit' }, 'City list from ', h('a', { href: 'https://www.geonames.org/', target: '_blank', rel: 'noopener noreferrer' }, 'GeoNames'), ', ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener noreferrer' }, 'CC BY 4.0'), ', repacked to fit here.'));
     if (id === 'travel') sky.pins(pinsNow());
   };
   return { group: 'sec:' + id, level: 2, scene: sectionScene(id), title: s.name, pins: id === 'travel' ? pinsNow() : [],
@@ -215,7 +226,7 @@ function attached(list, url) {
 function article(e, { shared = false, url }) {
   const head = e.title.trim() || (e.place?.name ?? '');
   return h('article', { class: isVerse(e) ? 'verse' : e.section === 'palabras' ? 'palabra' : '' }, head && h('h2', { lang: e.section === 'palabras' ? 'es' : undefined }, head),
-    h('p', { class: 'when' }, [day(e.date, true), e.place && e.place.name !== head && e.place.name, e.place?.dream && 'somewhere to go'].filter(Boolean).join(' · ')),
+    h('p', { class: 'when' }, [day(e.date, true), e.place && (e.place.name !== head ? e.place.name + (e.place.in && e.place.in !== e.place.name ? ', ' + e.place.in : '') : e.place.in !== head && e.place.in), e.place?.dream && 'somewhere to go'].filter(Boolean).join(' · ')),
     e.media.length > 0 && h('div', { class: 'media' }, attached(e.media, url)), h('div', { class: 'prose' }, prose(e.body, { links: !shared })));
 }
 
@@ -330,19 +341,47 @@ function editPage(id) {
     leave() { takeTags(); keep(); sky.pulse(0); document.removeEventListener('visibilitychange', onHide); document.removeEventListener('paste', paste); document.removeEventListener('dragover', drop); document.removeEventListener('drop', drop); document.removeEventListener('keydown', keys); if (!done && !written(e) && !kept && !e.place) store.dropDraft(id); } };
 }
 function placePicker(e, touch) {
-  const name = h('input', { id: 'place', list: 'cities', autocomplete: 'off', value: e.place?.name || '', placeholder: 'City or spot' }), dream = h('input', { type: 'checkbox', checked: !!e.place?.dream });
+  const name = h('input', { id: 'place', autocomplete: 'off', autocapitalize: 'words', spellcheck: false, role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'places', 'aria-autocomplete': 'list', value: e.place?.name || '', placeholder: 'City or spot' });
+  const dream = h('input', { type: 'checkbox', checked: !!e.place?.dream }), list = h('ul', { id: 'places', role: 'listbox', 'aria-label': 'Places', hidden: true }), under = h('p', { class: 'small', role: 'status' });
   const map = h('canvas', { width: '720', height: '320', role: 'img', 'aria-label': 'World map. Press to place the pin.' });
   const paint = async () => {
     const { land, W, H } = await import('./land.js'), g = map.getContext('2d'), L = land(); g.clearRect(0, 0, 720, 320);
     g.fillStyle = '#35c99a'; for (let r = 15; r < H - 2; r++) for (let c = 0; c < W; c++) if (L[r * W + c]) g.fillRect(c * 4 + 1, (H - 3 - r) * 4.4 - 4, 2.4, 2.4);
     if (Number.isFinite(e.place?.lat)) { const x = (e.place.lon + 180) * 2, y = (H - 3 - (e.place.lat + 90) / 2) * 4.4; g.strokeStyle = g.fillStyle = e.place.dream ? '#b88cff' : '#ff4fa3'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.beginPath(); g.arc(x, y, 13, 0, 7); g.stroke(); }
   };
-  const set = (p) => { e.place = { ...(e.place || {}), name: name.value.trim(), dream: dream.checked, ...p }; if (!e.place.name && !Number.isFinite(e.place.lat)) e.place = undefined; touch(); paint(); };
-  name.addEventListener('input', () => { const c = CITIES.find((x) => fold(x.name) === fold(name.value.trim())); set(c ? { lat: c.lat, lon: c.lon } : {}); });
+  // A pin that came from the list goes away when the name changes. One placed on the map stays.
+  let found = [], at = -1, book = null, trouble = false, placed = Number.isFinite(e.place?.lat) && !e.place.in;
+  const set = (p) => {
+    const { lat, lon, in: where } = { ...e.place, ...p }; const next = { name: name.value.trim() };
+    if (Number.isFinite(lat)) Object.assign(next, { lat, lon }); if (where) next.in = where; if (dream.checked) next.dream = true;
+    e.place = next.name || Number.isFinite(lat) ? next : undefined; touch(); paint(); tell();
+  };
+  const tell = () => { under.textContent = e.place?.in ? `Pinned in ${e.place.in}.` : Number.isFinite(e.place?.lat) ? 'Pinned.' : trouble ? 'The city list did not load. Press the map to place the pin.' : 'Pick from the list as you type, or press the map for anywhere else.'; };
+  const shut = () => { list.hidden = true; at = -1; name.setAttribute('aria-expanded', 'false'); name.removeAttribute('aria-activedescendant'); };
+  const choose = (c) => { name.value = c.name; placed = false; shut(); set({ lat: c.lat, lon: c.lon, in: c.in }); if (!c.in) placed = true; };
+  const mark = (n) => { at = n; [...list.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === at))); name.setAttribute('aria-activedescendant', 'place-' + at); list.children[at].scrollIntoView({ block: 'nearest' }); };
+  const offer = () => {
+    found = [...cities.spots(name.value), ...(book?.find(name.value) || [])].slice(0, 8); at = -1;
+    list.replaceChildren(...found.map((c, i) => h('li', { id: 'place-' + i, role: 'option', 'aria-selected': 'false', onpointerdown: (ev) => ev.preventDefault(), onclick: () => choose(c) }, h('b', {}, c.name), c.where && h('span', {}, c.where))));
+    list.hidden = !found.length; name.setAttribute('aria-expanded', String(!!found.length)); name.removeAttribute('aria-activedescendant');
+  };
+  const ready2 = () => { if (!book) cities.load().then((b) => { book = b; trouble = false; if (document.activeElement === name && name.value.trim() && !Number.isFinite(e.place?.lat)) offer(); tell(); }, () => { trouble = true; tell(); }); };
+  name.addEventListener('focus', ready2);
+  name.addEventListener('input', () => { if (!name.value.trim()) placed = false; set(placed ? {} : { lat: undefined, lon: undefined, in: undefined }); offer(); });
+  name.addEventListener('keydown', (ev) => {
+    if (list.hidden) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); mark((at + (ev.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + found.length) % found.length); }
+    else if (ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); choose(found[Math.max(0, at)]); }
+    else if (ev.key === 'Escape') { ev.stopPropagation(); shut(); }
+  });
+  name.addEventListener('blur', () => {       // typed in full but never picked: take the biggest place with that name
+    const same = (c) => cities.flat(c.name).trim() === cities.flat(name.value).trim(), c = !Number.isFinite(e.place?.lat) && found.find(same);
+    if (c) choose(c); else setTimeout(shut, 150);
+  });
   dream.addEventListener('change', () => set({}));
-  map.addEventListener('click', (ev) => { const b = map.getBoundingClientRect(), x = (ev.clientX - b.left) / b.width * 720, y = (ev.clientY - b.top) / b.height * 320; set({ lon: Math.round(x / 2 - 180), lat: Math.max(-85, Math.min(85, Math.round((87 - y / 4.4) * 2 - 90))) }); });
-  paint();
-  return h('div', { class: 'where' }, h('label', { for: 'place' }, 'Place'), name, h('datalist', { id: 'cities' }, CITIES.map((c) => h('option', { value: c.name }))), h('label', { class: 'check' }, dream, "I haven't been yet, I dream of it"), map, h('p', { class: 'small' }, 'Known cities pin themselves. Anywhere else, press the map.'));
+  map.addEventListener('click', (ev) => { const b = map.getBoundingClientRect(), x = (ev.clientX - b.left) / b.width * 720, y = (ev.clientY - b.top) / b.height * 320; placed = true; set({ lon: Math.round(x / 2 - 180), lat: Math.max(-85, Math.min(85, Math.round((87 - y / 4.4) * 2 - 90))), in: undefined }); });
+  paint(); tell(); if (e.section === 'travel') ready2();
+  return h('div', { class: 'where' }, h('label', { for: 'place' }, 'Place'), h('div', { class: 'combo' }, name, list), under, h('label', { class: 'check' }, dream, "I haven't been yet, I dream of it"), map);
 }
 
 /* ---------- constellation: everything as stars, tied together by tags and links ---------- */
@@ -411,7 +450,7 @@ function settingsPage() {
     };
     fill('page settings', h('h2', {}, 'Settings'), state, h('h3', {}, 'Your phone'), phone, h('h3', {}, 'This device'),
       h('div', { class: 'acts' }, h('div', {}, h('button', { onclick: async () => { await store.lock(); location.replace(P); go(); } }, 'Lock now'), h('button', { onclick: () => store.sync() }, 'Check for changes'),
-        h('button', { onclick: () => sure.replaceChildren(h('button', { class: 'bad', onclick: async () => { await store.forget(); location.replace(P); go(); } }, store.waiting() ? `Yes, and lose ${store.waiting()} not uploaded yet` : 'Yes, remove it')) }, 'Remove everything from this device'), sure)),
+        h('button', { onclick: () => sure.replaceChildren(h('button', { class: 'bad', onclick: async () => { await store.forget(); for (const w of await navigator.serviceWorker?.getRegistrations() || []) await w.unregister(); for (const k of await window.caches?.keys() || []) if (k.startsWith('lucashole')) await caches.delete(k); location.replace(P); go(); } }, store.waiting() ? `Yes, and lose ${store.waiting()} not uploaded yet` : 'Yes, remove it')) }, 'Remove everything from this device'), sure)),
       h('h3', {}, 'Your files'), h('p', {}, h('a', { href: `https://github.com/${store.REPO.owner}/${store.REPO.name}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open the repo on GitHub'), '. Every entry is a plain Markdown file, so you can take it all with you or open it in Obsidian.'));
     phone.append(h('button', { class: 'go', onclick: show }, 'Add my phone')); draw(); off = store.onChange(draw);
   }, leave() { off?.(); } };

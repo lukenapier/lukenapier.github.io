@@ -4,6 +4,8 @@
   - `sky.js` draws everything with WebGL2: shapes, galaxies and the fall between places.
   - `universe.js` decides where you are from the address after the `#`, and holds the list of projects.
   - `personal/` is the private part. It is only code. The writing itself lives in a separate private repo, `lucashole-private`, as Markdown files.
+  - `personal/cities.txt` is every town over about 500 people, from [GeoNames](https://www.geonames.org/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), repacked by `tools/pack-cities.mjs`.
+  - `sw.js` keeps an offline copy on devices where the private part is set up. A new file the page needs must be added to its list.
 - `/wheelbite/`: the electric longboard builder. See its own README.
 
 ## How the private part stays private
