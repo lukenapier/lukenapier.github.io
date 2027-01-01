@@ -45,3 +45,12 @@ test('every sample photo is there and says who took it', async () => {
   for (const k of SAMPLES) for (const s of samplesFor(k)) { n++; assert.ok(existsSync(new URL('..' + s.src, import.meta.url)), s.src); assert.ok(s.by && s.title && /^https:\/\/www\.flickr\.com\//.test(s.link), s.src); }
   assert.equal(n, readdirSync(new URL('../personal/samples', import.meta.url)).length); assert.equal(samplesFor('Kāneʻohe').length, 3); assert.equal(samplesFor('Vatican City').length, 3); assert.deepEqual(samplesFor('constructor'), []);
 });
+
+test('mountains and parks are known, and a name is never swapped for some other town', () => {
+  const at = (name, parent, o = {}) => { const p = { name }; let q = null; pinned(p, parent && { name: parent }, book, { guess: false, ask: (m) => { q = m.name; }, ...o }); return [p.name, p.in, q]; }, ak = book.area('Alaska'), around = { lat: ak.lat, lon: ak.lon, reach: 1300 };
+  for (const n of ['Denali', 'Denali National Park', 'Mt McKinley']) { assert.deepEqual(at(n), [n, 'Alaska, United States', null]); assert.deepEqual(at(n, 'Alaska'), [n, 'Alaska, United States', null]); }
+  assert.deepEqual(at('Denalli'), ['Denalli', undefined, 'Denali']); assert.deepEqual(at('Hatcher Pass', 'Alaska').slice(0, 2), ['Hatcher Pass', undefined]);
+  const q = { name: 'Denizly' }; assert.equal(pinned(q, null, book), null); assert.deepEqual(q, { name: 'Denizly' });      // not even in a pasted list
+  assert.equal(at('Seward', null, { around })[1], 'Alaska, United States'); assert.equal(at('Paris', null, { around })[1], 'France');
+  assert.deepEqual(names(tuck([], { key: 'a', ...book.match('Denali') }, book)), [['Alaska', 'Denali']]);
+});

@@ -99,14 +99,14 @@ void main() {
       vec3 n = (O + D * (-b - z)) / r; au += hue * lights(n * uTurn, t) * (1. - smoothstep(-.25, .15, dot(n, uSun)));
       if (!hit) { n = (O + D * (-b + z)) / r; au += hue * lights(n * uTurn, t) * (1. - smoothstep(-.25, .15, dot(n, uSun))); }
     }
-    c += au * .3 * (1. - smoothstep(2., 9., uCam.x));
+    c += au * .26 * (1. - smoothstep(2., 9., uCam.x));
   }
   vec3 M = O - uMoon; float mb = dot(M, D), mr = .1, mq = mb * mb - dot(M, M) + mr * mr, shy = 1. - smoothstep(.6, 1.5, uMoon.z), front = -b - sqrt(max(q, 0.));
   if (!hit || -mb < front) {
     c += vec3(.5, .55, .7) * .05 * exp(-max(0., length(M - mb * D) - mr) * 14.) * shy;
     if (mq > 0. && mb < 0.) { vec3 n = (M + D * (-mb - sqrt(mq))) / mr; c = mix(c, vec3(.78, .76, .72) * (.02 + max(0., dot(n, uSun))) * (.62 + .6 * fbm(n * uTurn * 4.)), shy * smoothstep(0., .0012, mq)); }
   }
-  o = vec4(max(c, 0.) * uFit.z, 1.);
+  o = vec4(max(c, 0.) * uFit.z * .52, 1.);
 }`;
 const RIBBON = `#version 300 es
 precision highp float;
@@ -117,7 +117,7 @@ void main() {
   vec3 p = uTurn * a, A = at(p), B = at(uTurn * ahead); if (A.z < .1) { gl_Position = vec4(2., 2., 2., 1.); return; }
   float r = length(p), seen = smoothstep(-.03, .1, p.z / r - cos(acos(${(R / AWAY).toFixed(5)}) + acos(min(1., ${R} / r)))), close = pow(max(uCam.x, 1.), .55);
   float head = fract(uFit.w * .1 / sqrt(max(k.z, .05)) + k.z * 7.3) * 1.25, back = (head - k.y) * k.z; heat = step(0., back) * exp(-back * 11. * close) * step(head, 1.2);
-  float age = uShow.x - k.w; float fresh = exp(-max(age, 0.) * 2.2) * step(age, 60.); v = hue * seen * uFit.z * smoothstep(0., .04, age) * (1. + 2.5 * fresh); heat = max(heat, fresh * .8) * seen;
+  float age = uShow.x - k.w; float fresh = exp(-max(age, 0.) * 2.2) * step(age, 60.); v = hue * seen * uFit.z * .74 * smoothstep(0., .04, age) * (1. + 2.5 * fresh); heat = max(heat, fresh * .8) * seen;
   vec2 d = B.xy - A.xy; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.); x = k.x; A.xy += vec2(-d.y, d.x) * k.x * uShow.y * (1. + 1.4 * heat);
   gl_Position = vec4(A.x / uCam.w, A.y, 0., 1.);
 }`;

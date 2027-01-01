@@ -326,7 +326,7 @@ function placePicker(e, touch) {
   const choose = (c) => { name.value = c.name; placed = false; shut(); set({ lat: c.lat, lon: c.lon, in: c.in, exact: undefined }); if (!c.in) placed = true; };
   const mark = (n) => { at = n; [...list.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === at))); name.setAttribute('aria-activedescendant', 'place-' + at); list.children[at].scrollIntoView({ block: 'nearest' }); };
   const offer = () => {
-    found = [...cities.spots(name.value), ...(book?.find(name.value) || [])].slice(0, 8); at = -1;
+    found = cities.suggest(name.value, book); at = -1;
     list.replaceChildren(...found.map((c, i) => h('li', { id: 'place-' + i, role: 'option', 'aria-selected': 'false', onpointerdown: (ev) => ev.preventDefault(), onclick: () => choose(c) }, h('b', {}, c.name), c.where && h('span', {}, c.where))));
     list.hidden = !found.length; name.setAttribute('aria-expanded', String(!!found.length)); name.removeAttribute('aria-activedescendant');
   };

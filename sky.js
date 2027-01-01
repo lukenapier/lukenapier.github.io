@@ -310,7 +310,7 @@ vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
       for (int i = 0; i < 5; i++) { la = asin(2. * q - 1.); lo = (w * 2. - 1.) * 3.14159; if (texture(uLand, vec2(w, la / 3.14159 + .5)).r > .5) { on = true; break; } q = h(q * 7.13 + a.z + float(i)); w = h(w * 5.7 + a.w + float(i) * 1.7); }
       if (!on) { la = asin(2. * a.x - 1.); if (r3 < .5) la = (floor(a.x * 12.) - 5.5) / 12. * 2.9; else lo = (floor(a.y * 24.) + .5) / 24. * TAU; }
       vec3 d = vec3(cos(la) * sin(lo), sin(la), cos(la) * cos(lo));
-      p = d * GR + g * (.012 + .9 * dust); gN = d; gSolid = 1.; c = on ? .18 + la * .16 : .62; e = on ? 1.25 : .28; loose = .03; e *= mix(1., mix(.34, 1.05, smoothstep(-.12, .4, dot(d, uSun.xyz))), uSun.w);
+      p = d * GR + g * (.012 + .9 * dust); gN = d; gSolid = 1.; c = on ? .18 + la * .16 : .62; e = on ? 1.25 : .28; loose = .03; e *= mix(1., mix(.2, .4, smoothstep(-.12, .4, dot(d, uSun.xyz))), uSun.w);
     }
   } else if (id == 11) {                          // down the rabbit hole: you are always falling
     float u = a.x; if (r3 < .4) u = (floor(a.x * 30.) + .5 + .1 * g.x) / 30.;      // rings

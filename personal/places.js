@@ -64,9 +64,11 @@ export function readList(text) {
 
 /* ---------- onto the map ---------- */
 
-// Gives a place its pin. book is the opened city list. Returns what was typed if the name had to be corrected.
-export function pinned(p, parent, book) {
-  const m = book.match(p.name.replace(/\([^)]*\)/g, ' '), parent, !!p.spots?.length); if (!m) return null;
+// Gives a place its pin. book is the opened city list. What was typed is only ever replaced by a guess if `guess` says so, and the guess is
+// a country or region, or a place inside the one above. Then it returns what was typed. Any other guess is handed to ask(), and nothing changes.
+export function pinned(p, parent, book, { guess = true, around = null, ask = () => {} } = {}) {
+  const m = book.match(p.name.replace(/\([^)]*\)/g, ' '), parent, !!p.spots?.length, around); if (!m) return null;
+  if (!m.sure && (!guess || (!parent && m.country))) { ask(m); return null; }
   const typed = p.name; if (!/\(/.test(typed)) p.name = m.name; Object.assign(p, { lat: m.lat, lon: m.lon }); if (m.in) p.in = m.in; else delete p.in;
   return m.sure || p.name === typed ? null : typed;
 }

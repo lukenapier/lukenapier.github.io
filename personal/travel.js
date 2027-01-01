@@ -23,6 +23,7 @@ const pinsOf = (list, t) => { const dream = t.place?.dream, r = route(t); return
 export function frame(p) { if (!p.length) return null; const a = p[0].lon, lon = (x) => a + ((x.lon - a + 540) % 360) - 180, mid = (f) => (Math.min(...p.map(f)) + Math.max(...p.map(f))) / 2, y = mid((x) => x.lat), x = mid(lon), wide = Math.max(...p.map((q) => Math.hypot(q.lat - y, lon(q) - x))); return [y, x, Math.max(1, Math.min(5, 26 / Math.max(wide, 1)))]; }
 const look = (p) => { const f = frame(p); if (f) sky.face(f[0], f[1], { zoom: f[2], hold: true }); };
 const wrote = new Map();      // what was typed, for names that had to be corrected, until the page is closed
+const asked = new Map();      // the closest match for names nobody knows. Only ever a question
 let book = null; const openBook = () => cities.load().then((b) => (book = b));
 
 /* ---------- trips to try ---------- */
@@ -113,16 +114,16 @@ export function stops(places, { inside = () => [], extra = () => null, own = nul
   return h('ol', { class: 'route' }, places.map((p) => stop(p, null)));
 }
 // A box that finds places as you type. It takes several at once with commas. give(places) gets them already pinned.
-export function finder({ label, parent = null, give, id, value = '', single = false }) {
+// around() says where the trip is. A name it does not know is kept as typed, and at most asked about.
+export function finder({ label, parent = null, give, id, value = '', single = false, around = () => null }) {
   const list = h('ul', { class: 'finds', role: 'listbox', id: id + '-list', hidden: true }), box = h('input', { type: 'text', id, placeholder: label, 'aria-label': label, autocomplete: 'off', autocapitalize: 'words', spellcheck: false, enterkeyhint: 'done', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': id + '-list', value }); let found = [], at = -1;
   const shut = () => { list.hidden = true; at = -1; box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); };
   const take = (l) => { if (!single) box.value = ''; else if (l[0]) box.value = l[0].name; shut(); if (l.length) give(l); };
   const choose = (c) => take([{ key: newKey(), name: c.name, lat: c.lat, lon: c.lon, ...(c.in || c.where ? { in: c.in || c.where } : {}) }]);
   const offer = () => {
-    const q = box.value.trim(), ok = book?.inside(parent), a = !parent && q.length > 2 && book?.area(q), all = book ? [...(a && !a.km ? [{ ...a, where: '' }] : []), ...cities.spots(q), ...book.find(q, ok ? 400 : 8)] : [];
-    found = (ok ? [...all.filter(ok), ...all.filter((c) => !ok(c))] : all).slice(0, 6); at = -1; list.replaceChildren(...found.map((c, i) => h('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onpointerdown: (ev) => ev.preventDefault(), onclick: () => choose(c) }, h('b', {}, c.name), c.where && h('span', {}, c.where)))); list.hidden = !found.length; box.setAttribute('aria-expanded', String(!!found.length)); box.removeAttribute('aria-activedescendant');
+    found = book ? cities.suggest(box.value.trim(), book, { inside: book.inside(parent), around: around(), max: 6 }) : []; at = -1; list.replaceChildren(...found.map((c, i) => h('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onpointerdown: (ev) => ev.preventDefault(), onclick: () => choose(c) }, h('b', {}, c.name), c.where && h('span', {}, c.where)))); list.hidden = !found.length; box.setAttribute('aria-expanded', String(!!found.length)); box.removeAttribute('aria-activedescendant');
   };
-  const typed = () => take((single ? [{ name: box.value.trim() }] : pieces(box.value)).filter((p) => p.name).map((p) => { const o = { key: newKey(), ...p }, was = book && pinned(o, parent, book); if (was) wrote.set(o.key, was); return o; }));
+  const typed = () => take((single ? [{ name: box.value.trim() }] : pieces(box.value)).filter((p) => p.name).map((p) => { const o = { key: newKey(), ...p }; if (book) pinned(o, parent, book, { guess: false, around: around(), ask: (m) => asked.set(o.key, m) }); return o; }));
   box.addEventListener('focus', () => openBook().then(() => { if (document.activeElement === box && box.value.trim() && !single) offer(); }, () => {}), { once: true });
   box.addEventListener('input', offer); box.addEventListener('blur', () => setTimeout(shut, 150));
   box.addEventListener('keydown', (ev) => {
@@ -132,24 +133,37 @@ export function finder({ label, parent = null, give, id, value = '', single = fa
   });
   const el = h('div', { class: 'combo finder' }, box, list); el.box = box; el.typed = () => { if (box.value.trim()) typed(); }; return el;
 }
+// Where a trip is: the region in its name ("Alaska, summer 2021"), or the middle of what is already in it.
+const whereabouts = (t) => {
+  if (!book || !t) return null; const words = (t.title || '').replace(/[^\p{L}\p{M}'ʻ’\s-]/gu, ' ').split(/\s+/).filter(Boolean);
+  for (let n = Math.min(4, words.length); n > 0; n--) for (let i = 0; i + n <= words.length; i++) { const a = words.slice(i, i + n).join(' '), r = a.length > 3 && book.area(a); if (r) return { lat: r.lat, lon: r.lon, reach: r.km ? r.km * 1.3 : r.region ? 1300 : 1900 }; }
+  const l = route(t); return l.length ? { lat: l[0].lat, lon: l[0].lon } : null;
+};
 // Fixing one place: its name and pin, where it sits, and taking it out. change(places) keeps the result.
 function fixPlace(t, p, change, pin) {
   const parent = t.places.find((x) => x.spots?.some((s) => s.key === p.key)) || null, sibs = parent ? parent.spots : t.places, at = sibs.findIndex((x) => x.key === p.key); let now = { ...p };
   const d = h('dialog', { class: 'linker fix', 'aria-label': `Edit ${p.name}` }), maybe = h('input', { type: 'checkbox', checked: !!p.maybe }), under = h('p', { class: 'small', role: 'status' });
   const tell = () => { under.textContent = placed(now) ? `On the map${now.in ? ` in ${now.in}` : ''}.` : 'Not on the map yet. Pick it from the list, or find it on the globe.'; };
-  const box = finder({ id: 'fix-name', label: 'Name', parent, value: p.name, single: true, give: ([c]) => { const { in: _, ...rest } = now; now = { ...rest, name: c.name, ...(placed(c) ? { lat: c.lat, lon: c.lon, ...(c.in ? { in: c.in } : {}) } : {}) }; tell(); } });
+  const box = finder({ id: 'fix-name', label: 'Name', parent, value: p.name, single: true, around: () => whereabouts(t), give: ([c]) => { const { in: _, ...rest } = now; now = { ...rest, name: c.name, ...(placed(c) ? { lat: c.lat, lon: c.lon, ...(c.in ? { in: c.in } : {}) } : {}) }; tell(); } });
   const home = h('select', { id: 'fix-home' }, h('option', { value: '' }, 'On its own'), t.places.filter((x) => x.key !== p.key).map((x) => h('option', { value: x.key, selected: x.key === parent?.key }, x.name))), less = (l) => l.filter((x) => x.key !== p.key).map((x) => (x.spots ? { ...x, spots: x.spots.filter((s) => s.key !== p.key) } : x));
   const put = (list, o, to, i) => { const l = less(list); if (!to) { l.splice(i ?? l.length, 0, o); return l; } return l.map((x) => { if (x.key !== to) return x; const s = [...(x.spots || [])]; s.splice(i ?? s.length, 0, o); return { ...x, spots: s }; }); };
-  const done = (ev) => { ev?.preventDefault(); const name = box.box.value.trim() || p.name, fix = name !== now.name && name !== p.name && book ? book.match(name, parent) : null, o = { ...now, name }; if (fix?.sure) { Object.assign(o, { lat: fix.lat, lon: fix.lon }); if (fix.in) o.in = fix.in; else delete o.in; } if (maybe.checked) o.maybe = true; else delete o.maybe; wrote.delete(p.key); const to = home.value, same = to === (parent?.key || ''); d.close(); change(put(t.places, o, to, same ? at : undefined)); };
+  const done = (ev) => { ev?.preventDefault(); const name = box.box.value.trim() || p.name, sure = (m) => (m?.sure ? m : null), fix = name !== now.name && name !== p.name && book ? sure(book.match(name, parent)) || sure(book.match(name, null, false, whereabouts(t))) : null, o = { ...now, name }; if (fix) { Object.assign(o, { lat: fix.lat, lon: fix.lon }); if (fix.in) o.in = fix.in; else delete o.in; } if (maybe.checked) o.maybe = true; else delete o.maybe; wrote.delete(p.key); asked.delete(p.key); const to = home.value, same = to === (parent?.key || ''); d.close();
+    // Its pin moved out of the country it sat in, so it goes where it belongs. A country that only held this one goes with it.
+    const moved = placed(o) && (o.lat !== p.lat || o.lon !== p.lon), ok = same && parent && moved && book?.inside(parent);
+    if (ok && !ok({ ...o, country: o.in?.split(', ').at(-1) })) return change(tuck(less(t.places).filter((x) => x.key !== parent.key || x.spots?.length || x.photos?.length || momentsOf(store.entries(), t.id).some((m) => m.at === x.key)), o, book));
+    change(put(t.places, o, to, same ? at : undefined)); };
+  const off = h('button', { type: 'button', class: 'join', hidden: !placed(p), onclick: () => { const { lat, lon, in: _, ...rest } = now; now = rest; off.hidden = true; tell(); } }, 'Take it off the map');
   const move = (by) => { d.close(); change(put(t.places, p, parent?.key, at + by)); };
   tell(); openBook().catch(() => {});
-  d.append(h('header', {}, h('h2', {}, p.name), h('button', { type: 'button', class: 'go', onclick: done }, 'Done')), h('form', { onsubmit: done }, h('label', { for: 'fix-name' }, 'Name'), box, under, pin && h('button', { type: 'button', class: 'join', onclick: () => { done(); pin(p.key); } }, 'Find it on the globe'),
+  d.append(h('header', {}, h('h2', {}, p.name), h('button', { type: 'button', class: 'go', onclick: done }, 'Done')), h('form', { onsubmit: done }, h('label', { for: 'fix-name' }, 'Name'), box, under, pin && h('button', { type: 'button', class: 'join', onclick: () => { done(); pin(p.key); } }, 'Find it on the globe'), off,
     h('label', { class: 'check' }, maybe, "I'm not sure about this one"), !p.spots?.length && t.places.length > (parent ? 0 : 1) && [h('label', { for: 'fix-home' }, 'Inside'), home], h('div', { class: 'acts' }, h('div', {}, at > 0 && h('button', { type: 'button', onclick: () => move(-1) }, 'Move up'), at < sibs.length - 1 && h('button', { type: 'button', onclick: () => move(1) }, 'Move down'), h('button', { type: 'button', class: 'bad', onclick: () => { d.close(); change(less(t.places)); } }, p.spots?.length ? `Take out, with its ${some(p.spots.length, 'place')}` : 'Take out'))), pin && h('p', { class: 'small' }, 'Moments and photos from a place you take out are kept.')));
   const shut = () => d.close(); addEventListener('hashchange', shut); d.addEventListener('close', () => { removeEventListener('hashchange', shut); d.remove(); }); d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); });
   document.body.append(d); d.showModal(); box.box.blur(); d.querySelector('.go').focus();
 }
-// "You wrote" under a corrected name, with a way back.
-const spelled = (p, keep) => wrote.has(p.key) && h('p', { class: 'small' }, `You wrote “${wrote.get(p.key)}”. `, h('button', { type: 'button', class: 'join', onclick: () => { const w = wrote.get(p.key); wrote.delete(p.key); keep(w); } }, 'Keep my spelling'));
+// "You wrote" under a corrected name, with a way back. For a name nobody knows, only a question.
+const spelled = (p, keep, use) => asked.has(p.key) && !placed(p) ? h('p', { class: 'small' }, `Not on the map yet. Did you mean ${asked.get(p.key).name}${asked.get(p.key).in ? ', ' + asked.get(p.key).in : ''}? `, h('button', { type: 'button', class: 'join', onclick: () => { const m = asked.get(p.key); asked.delete(p.key); use(m); } }, 'Yes, that one')) : wrote.has(p.key) && h('p', { class: 'small' }, `You wrote “${wrote.get(p.key)}”. `, h('button', { type: 'button', class: 'join', onclick: () => { const w = wrote.get(p.key); wrote.delete(p.key); keep(w); } }, 'Keep what I wrote'));
+// Back to your own words also takes off the pin, because that belonged to the guess.
+const mine = (x, name) => { const { lat, lon, in: _, ...rest } = x; return { ...rest, name }; }, yes = (x, m) => ({ ...x, name: m.name, lat: m.lat, lon: m.lon, ...(m.in ? { in: m.in } : {}) });
 const swap = (places, key, f) => places.map((p) => (p.key === key ? f(p) : p.spots ? { ...p, spots: p.spots.map((s) => (s.key === key ? f(s) : s)) } : p));
 
 /* ---------- a list, pasted ---------- */
@@ -159,14 +173,14 @@ export function listPage() {
   const read = async () => {
     note.hidden = true; const got = readList(box.value); if (!got.length) return said(note, { code: 1, message: 'Paste or type a list first.' });
     try { await openBook(); } catch { said(note, { code: 1, message: 'The list of places did not load, so nothing is on the map yet. You can still keep the trips.' }); }
-    wrote.clear(); if (book) for (const t of got) for (const p of t.places) { const was = pinned(p, null, book); if (was) wrote.set(p.key, was); for (const s of p.spots || []) { const w = pinned(s, p, book); if (w) wrote.set(s.key, w); } }
+    wrote.clear(); asked.clear(); if (book) for (const t of got) { const around = whereabouts({ title: t.title }), put = (p, parent) => { const was = pinned(p, parent, book, { around, ask: (m) => asked.set(p.key, m) }); if (was) wrote.set(p.key, was); }; for (const p of t.places) { put(p, null); for (const s of p.spots || []) put(s, p); } }
     trips = got.map((t) => ({ ...blank('travel'), date: '', ...t })); check(); room.scrollTop = 0;
   };
   const check = () => {
     sky.pins(trips.flatMap(route)); look(trips.flatMap(route)); const y = room.scrollTop, all = trips.flatMap(allPlaces), ends = trips.flatMap((t) => t.places.flatMap((x) => (x.spots?.length ? x.spots : [x]))), lost = all.filter((p) => !placed(p)).length;
     ui.foot(h('div', { class: 'bar' }, h('button', { onclick: write }, 'Change the list'), h('button', { class: 'write', onclick: keep }, trips.length === 1 ? 'Make the trip' : `Make ${trips.length} trips`)));
     fill('page trip review', h('h2', {}, 'Does this look right?'), h('p', {}, `${some(trips.length, 'trip')}, ${some(ends.length, 'place')}. ${lost ? `${lost === 1 ? 'One is' : lost + ' are'} not on the map yet.` : 'All of them are on the map.'} Press a name to fix it.`), note,
-      trips.map((t, i) => { const change = (places) => { t.places = places; check(); }; return h('section', { class: 'one' }, h('input', { class: 'title', value: t.title, 'aria-label': 'Name of the trip', placeholder: 'Name of the trip', oninput: (ev) => { t.title = ev.target.value; } }), whenPicker(t, (w) => Object.assign(t, w), 'year-' + i), stops(t.places, { extra: (p) => spelled(p, (w) => change(swap(t.places, p.key, (x) => ({ ...x, name: w })))), own: { press: (p) => fixPlace(t, p, change) } })); })); room.scrollTop = y;
+      trips.map((t, i) => { const change = (places) => { t.places = places; check(); }; return h('section', { class: 'one' }, h('input', { class: 'title', value: t.title, 'aria-label': 'Name of the trip', placeholder: 'Name of the trip', oninput: (ev) => { t.title = ev.target.value; } }), whenPicker(t, (w) => Object.assign(t, w), 'year-' + i), stops(t.places, { extra: (p) => spelled(p, (w) => change(swap(t.places, p.key, (x) => mine(x, w))), (m) => change(swap(t.places, p.key, (x) => yes(x, m)))), own: { press: (p) => fixPlace(t, p, change) } })); })); room.scrollTop = y;
   };
   const write = () => { trips = null; ui.foot(h('div', { class: 'bar' }, h('button', { class: 'write', onclick: read }, 'Read it'))); fill('page edit paste', h('h2', {}, 'Paste your trips'), h('p', {}, 'Trip names with a year, countries under them, and towns or spots under those. Commas work too, and spelling can be off.'), box, note); box.focus(); };
   const keep = async () => {
@@ -200,7 +214,7 @@ export function tripPage(id, { actions, connections, photosOf }, go = '') {
       const { ids, missed } = await addPhotos(l, { ...fresh, step: (n, all) => say(`Adding ${n} of ${all}…`) }); busy = missed.join(' '); await save((n) => ({ ...n, places: swap(n.places, p.key, (q) => ({ ...q, photos: [...new Set([...(q.photos || []), ...ids])] })) }));
     } });
     return h('div', { class: 'tools2' }, h('div', { class: 'do' }, h('a', { class: 'go', href: `${P}/new/travel/${id}/${p.key}` }, 'Add a moment'), h('label', { class: 'go', for: files.id }, 'Add photos'), files, h('button', { type: 'button', onclick: () => pick({ title: `Photos from ${p.name}`, start: 'photos', chosen: new Set(placeAt(store.entry(id), p.key)?.photos || []), only: 'photos', fresh, toggle: put }) }, 'Use ones already here'), h('button', { type: 'button', onclick: () => fixPlace(store.entry(id), p, change, (k) => { location.hash = `${P}/globe/place/${id}/${k}`; }) }, 'Edit')),
-      h('p', { class: 'small', role: 'status', id: 'busy' }, busy), !parent && finder({ id: 'in-' + p.key, label: `Add a place in ${p.name}`, parent: p, give: add(p.key) }));
+      h('p', { class: 'small', role: 'status', id: 'busy' }, busy), !parent && finder({ id: 'in-' + p.key, label: `Add a place in ${p.name}`, parent: p, around: () => whereabouts(store.entry(id)), give: add(p.key) }));
   };
   const press = (p) => { open = open === p.key ? '' : p.key; busy = ''; focus = ''; draw(); if (open && placed(p)) { turn.at(p.key); sky.face(p.lat, p.lon, { zoom: 6, hold: true }); } if (open) document.querySelector(`[data-key="${p.key}"] .name button`)?.focus({ preventScroll: true }); };
   const moment = (m) => h('div', { class: 'moment' }, !m.when && h('p', { class: 'small' }, day(m.date, true)), article(m, { url, photos: photosOf(m), small: true }), h('a', { class: 'small', href: `${P}/e/${m.id}`, 'aria-label': `Open ${nameOf(m)}` }, 'Open'));
@@ -208,14 +222,14 @@ export function tripPage(id, { actions, connections, photosOf }, go = '') {
   const foot = () => ui.foot(h('nav', { class: 'bar', 'aria-label': 'Trip' }, changing === id ? [h('button', { class: 'write', onclick: () => mode(false) }, 'Done'), h('button', { onclick: () => { const b = document.getElementById('add-place'); b.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); b.focus({ preventScroll: true }); } }, 'Add a place'), h('a', { href: `${P}/edit/${id}` }, 'Name and dates')] : [h('a', { href: `${P}/globe/at/${id}` }, 'Globe'), route(store.entry(id)).length > 1 && h('a', { href: `${P}/journey/${id}` }, 'Travel it again'), h('button', { onclick: () => mode(true) }, 'Edit')]));
   const draw = () => {
     const list = store.entries(), t = store.entry(id); if (!t) return location.replace(`${P}/travel`); const edit = changing === id;
-    const inside = momentsOf(list, id), all = [t, ...inside], shots = (p) => (p.photos || []).map(store.entry).filter(Boolean), now = JSON.stringify([edit, open, busy, [...wrote.keys()], all.map((e) => [e.title, e.body, e.media, e.tags, e.date, e.when, e.place, e.places, e.at, connected(list, e).map((o) => [o.id, o.title])]), allPlaces(t).flatMap(shots).map((e) => [e.title, e.media])]); if (now === drawn) return; drawn = now;
+    const inside = momentsOf(list, id), all = [t, ...inside], shots = (p) => (p.photos || []).map(store.entry).filter(Boolean), now = JSON.stringify([edit, open, busy, [...wrote.keys()], [...asked.keys()], all.map((e) => [e.title, e.body, e.media, e.tags, e.date, e.when, e.place, e.places, e.at, connected(list, e).map((o) => [o.id, o.title])]), allPlaces(t).flatMap(shots).map((e) => [e.title, e.media])]); if (now === drawn) return; drawn = now;
     const half = document.activeElement?.closest?.('.finder')?.querySelector('input'), typing = half && { id: half.id, text: half.value }, y = room.scrollTop;      // an update from another device must not eat what you are typing
     const loose = inside.filter((m) => !spotOf(list, m)), days = new Map(); for (const m of loose) { const k = m.when ? '' : m.date; days.set(k, [...(days.get(k) || []), m]); }
     const spots = (t.places || []).reduce((n, p) => n + (p.spots?.length || 1), 0), pics = (p) => { const s = shots(p); return s.length > 0 && h('div', { class: 'grid' }, s.map((e) => h('a', { class: 'tile', href: `${P}/e/${e.id}`, title: nameOf(e) }, thumb(e.media.find((f) => f.thumb)), e.title.trim() && h('span', {}, e.title)))); };
     fill('page read trip', h('div', { class: 'sky' }), article(t, { url, photos: photosOf(t).filter((o) => !allPlaces(t).some((p) => p.photos?.includes(o.id))), dates: [t.place?.dream ? '' : span(all), t.places?.length > 0 && some(spots, 'place'), inside.length > 0 && some(inside.length, 'moment')].filter(Boolean).join(' · '), quiet: true }),
       tagsOf(t).length > 0 && h('div', { class: 'tags' }, tagsOf(t).map((x) => tagLink(x))),
-      h('section', { class: 'places' }, t.places?.length > 0 && stops(t.places, { inside: (p) => inside.filter((m) => m.at === p.key).map(moment), extra: (p) => [spelled(p, (w) => change(swap(store.entry(id).places, p.key, (x) => ({ ...x, name: w })))), pics(p)], ...(edit ? { own: { open, press, tools } } : { to: (p) => `${P}/globe/at/${id}/${p.key}` }) }),
-        edit && finder({ id: 'add-place', label: t.places?.length ? 'Add another place' : t.place?.dream ? 'Where would you go?' : 'Where did you go?', give: add('') }), edit && h('p', { class: 'small' }, t.places?.length ? 'Press a place to add moments and photos to it.' : 'A country, a city, an island, a beach. Use commas to add several.')),
+      h('section', { class: 'places' }, t.places?.length > 0 && stops(t.places, { inside: (p) => inside.filter((m) => m.at === p.key).map(moment), extra: (p) => [spelled(p, (w) => change(swap(store.entry(id).places, p.key, (x) => mine(x, w))), (m) => { const l = store.entry(id).places, p2 = yes(placeAt({ places: l }, p.key), m), top = l.some((x) => x.key === p.key); change(top ? tuck(l.filter((x) => x.key !== p.key), p2, book) : swap(l, p.key, () => p2)); }), pics(p)], ...(edit ? { own: { open, press, tools } } : { to: (p) => `${P}/globe/at/${id}/${p.key}` }) }),
+        edit && finder({ id: 'add-place', label: t.places?.length ? 'Add another place' : t.place?.dream ? 'Where would you go?' : 'Where did you go?', around: () => whereabouts(store.entry(id)), give: add('') }), edit && h('p', { class: 'small' }, t.places?.length ? 'Press a place to add moments and photos to it.' : 'A country, a city, an island, a beach. Use commas to add several.')),
       [...days].map(([d, l]) => h('section', { class: 'day' }, h('h3', {}, d ? day(d, true) : 'Along the way'), l.map((m) => h('div', { class: 'moment' }, article(m, { url, photos: photosOf(m), small: true }), h('a', { class: 'small', href: `${P}/e/${m.id}`, 'aria-label': `Open ${nameOf(m)}` }, 'Open'))))),
       edit && h('p', {}, h('a', { class: 'plain2', href: `${P}/new/travel/${id}` }, 'Add a moment from no place in particular')), connections(t), edit && actions(t, { bare: true }));
     room.scrollTop = y; const at = focus || typing?.id; focus = ''; const el = at && document.getElementById(at); if (el) { if (typing?.id === at && typing.text) el.value = typing.text; el.focus({ preventScroll: true }); if (el.getBoundingClientRect().bottom > innerHeight - 130) el.scrollIntoView({ block: 'center' }); }

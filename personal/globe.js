@@ -44,7 +44,7 @@ void main() { float on = set(d), big = n / 48., near = clamp(log2(uCam.x) / 9., 
   float twinkle = .82 + .18 * sin(uFit.w * (1. + fract(d.x * 91.)) + d.y * 400.);
   gl_PointSize = max(1., (1.1 + 2.6 * big * big + near * (1.6 + 5. * big)) * uFit.y);
   float day = smoothstep(-.14, .2, dot(d, uHue));
-  v = mix(vec3(1., .5, .16), vec3(1., .88, .7), big) * mix(1.2, mix(.16, .5, near), day) * on * twinkle * uFit.z * mix(.06 + .9 * pow(big, 1.8), .45 + .8 * big, near); }`;
+  v = mix(vec3(1., .5, .16), vec3(1., .88, .7), big) * mix(.8, mix(.12, .4, near), day) * on * twinkle * uFit.z * mix(.06 + .9 * pow(big, 1.8), .45 + .8 * big, near); }`;
 const DOT = `#version 300 es
 precision highp float;
 in vec3 v; out vec4 o; void main() { float d = length(gl_PointCoord - .5) * 2.; o = vec4(v * (smoothstep(1., .1, d)), 1.); }`;
@@ -263,7 +263,7 @@ function explore({ draft, start, fix, key }) {
   /* going somewhere by name */
   const found = h('ul', { class: 'finds', hidden: true }), box = h('input', { type: 'search', placeholder: 'Fly to…', 'aria-label': 'Fly to a place', autocomplete: 'off', spellcheck: false });
   const visit = (p) => { box.value = ''; found.hidden = true; box.blur(); go(p.lat, p.lon, p.in === undefined ? 24 : 90); at(p.lat, p.lon, { ...p, in: p.in || '' }); };
-  const offer = () => { const list = [...cities.spots(box.value), ...(book?.find(box.value) || [])].slice(0, 7); found.hidden = !list.length; found.replaceChildren(...list.map((p) => h('li', {}, h('button', { type: 'button', onclick: () => visit(p) }, h('b', {}, p.name), p.where && h('span', {}, p.where))))); return list; };
+  const offer = () => { const list = cities.suggest(box.value, book, { max: 7 }); found.hidden = !list.length; found.replaceChildren(...list.map((p) => h('li', {}, h('button', { type: 'button', onclick: () => visit(p) }, h('b', {}, p.name), p.where && h('span', {}, p.where))))); return list; };
   box.addEventListener('input', offer); box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const l = offer(); if (l[0]) visit(l[0]); } });
   const b = (t, label, f) => h('button', { type: 'button', 'aria-label': label, onclick: f }, t), resize = () => touch();
   fill('whole globe', c, h('div', { class: 'seek' }, box, found), h('div', { class: 'zoom' }, b('+', 'Closer', () => go(cam.lat, cam.lon, cam.zoom * 2.5)), b('−', 'Further', () => go(cam.lat, cam.lon, cam.zoom / 2.5)), b('All', 'Whole world', () => go(cam.lat * 0.5, cam.lon, 1))), (draft || fix) && h('p', { class: 'say' }, fix ? `Where is ${fix.name}? Press the spot.` : 'Press the exact spot.'), air2.el, card);

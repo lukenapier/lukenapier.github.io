@@ -1,6 +1,8 @@
 // Finds any of about 238,000 towns and cities without asking the internet. The list is one text file, loaded once.
 // Places from GeoNames (geonames.org), CC BY 4.0. tools/pack-cities.mjs makes the file.
 
+import { LANDS, LANDMARKS } from './landmarks.js';
+
 // Spots that are not towns, placed by hand: name, then latitude and longitude.
 export const SPOTS = `Lake Atitlán 14.7 -91.2|Galápagos -0.7 -90.4|Machu Picchu -13.16 -72.54|Salar de Uyuni -20.1 -67.5|Easter Island -27.1 -109.4|Patagonia -50.3 -72.3|Göbekli Tepe 37.22 38.92|Petra 30.33 35.44|Kilimanjaro -3.07 37.35|Everest 27.99 86.93|Angkor Wat 13.41 103.87|Uluru -25.34 131.04|Fiji -17.8 178|Tahiti -17.7 -149.4|Antarctica -75 0|Pripyat 51.4 30.06|Mount Fuji 35.36 138.73|Stonehenge 51.18 -1.83|Chichén Itzá 20.68 -88.57|Teotihuacán 19.69 -98.84|Tikal 17.22 -89.62|Nazca Lines -14.74 -75.13|Lake Titicaca -15.8 -69.4|Iguazú Falls -25.69 -54.44|Death Valley 36.5 -117|Zion 37.3 -113.03|Yosemite 37.75 -119.59|Yellowstone 44.6 -110.5|Grand Canyon 36.1 -112.1|Joshua Tree 33.88 -115.9|Loch Ness 57.3 -4.45|Great Barrier Reef -18.3 147.7|Blue Grotto, Malta 35.82 14.46|Blue Grotto, Capri 40.56 14.21|Eiffel Tower 48.86 2.29|Mont-Saint-Michel 48.64 -1.51|Colosseum 41.89 12.49|Pompeii 40.75 14.49|Vesuvius 40.82 14.43|Sagrada Família 41.4 2.17|Alhambra 37.18 -3.59|Acropolis 37.97 23.73|Delphi 38.48 22.5|Meteora 39.71 21.63|Giant's Causeway 55.24 -6.51|Cliffs of Moher 52.97 -9.43|Isle of Skye 57.3 -6.2|Neuschwanstein 47.56 10.75|Matterhorn 45.98 7.66|Pyramids of Giza 29.98 31.13|Victoria Falls -17.92 25.86|Taj Mahal 27.17 78.04|Ha Long Bay 20.9 107.18|Milford Sound -44.64 167.9|Niagara Falls 43.08 -79.07|Statue of Liberty 40.69 -74.04|Mount Rushmore 43.88 -103.46|Arches 38.73 -109.59|Bryce Canyon 37.59 -112.19|Big Sur 36.27 -121.81|Lake Tahoe 39.1 -120.03|Acadia 44.35 -68.21|Pearl Harbor 21.36 -157.96|Diamond Head 21.26 -157.81|Hanauma Bay 21.27 -157.69|Haleakalā 20.71 -156.25|Lahaina Banyan Tree 20.87 -156.68|Honokalani Beach 20.79 -156|Waimea Canyon 22.07 -159.66`
   .split('|').map((s) => { const m = /^([^,]+)(?:, (.+?))? (-?[\d.]+) (-?[\d.]+)$/.exec(s); return { name: m[1], lat: +m[3], lon: +m[4], where: m[2] || '' }; });
@@ -20,6 +22,10 @@ export function apart(a, b, max) {
 const SWAP = { ø: 'o', ł: 'l', đ: 'd', ð: 'd', ß: 'ss', æ: 'ae', œ: 'oe', ı: 'i', þ: 'th', ə: 'e' };
 // One line in, one line out, so line numbers still match.
 export const flat = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[øłđðßæœıþə]/g, (c) => SWAP[c]).replace(/['’‘ʻʼ`.]/g, '').replace(/[-–]/g, ' ');
+
+// Landmarks, each with every name it answers to: "Denali National Park" is also just "Denali", unless something else has that name in full.
+let marks; const landmarks = () => marks ||= LANDMARKS.split('|').map((s) => { const [n, lat, lon, k] = s.split(';'), names = n.split('/'), full = names.flatMap((x) => { const f = flat(x).trim(), g = f.replace(/ and preserve$/, ''); return f === g ? [f] : [f, g]; }), where = LANDS[k]; return { name: names[0], lat: +lat, lon: +lon, in: where, where, country: where.split(', ').at(-1), full, core: full.map((x) => x.replace(/ (national|provincial|state) (park|monument|preserve|seashore|lakeshore|recreation area|historical park|historic site)( and preserve)?$/, '').replace(/^(mount|mt|lake|lago|lac|loch|cape|the) /, '')) }; });
+const sights = (q) => { const k = q.replace(/^mt /, 'mount '), score = (m) => (m.full.includes(k) ? 0 : m.core.includes(k) ? 1 : m.full.some((x) => x.startsWith(k)) ? 2 : m.core.some((x) => x.startsWith(k)) ? 3 : 9); return q.length < 3 ? [] : landmarks().map((m) => [score(m), m]).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0]).map(([s, m]) => ({ ...m, exact: s < 2, whole: s === 0 })); };
 
 const BASE = 94, countries = new Intl.DisplayNames('en', { type: 'region' });
 export function open(text) {
@@ -65,7 +71,8 @@ export function open(text) {
   }
   // The best place for a typed name: inside its parent when there is one, and forgiving about spelling.
   // sure is false when it had to guess. big: it holds other places, so a country beats a town of the same name.
-  function match(text, parent = null, big = false) {
+  // around: where the rest of the trip is, so that a name many places share means the one nearby.
+  function match(text, parent = null, big = false, around = null) {
     const q = flat(text).trim().replace(/\s+/g, ' '); if (q.length < 2) return null;
     const ok = inside(parent), whole = big || !parent, near = (s) => !ok || (ok.area.cc ? km(ok.area, s) < 2600 : ok(s)), nearest = (l) => (ok ? [...l].sort((a, b) => km(ok.area, a) - km(ok.area, b)) : l)[0];
     const typed = text.trim(), mine = (name) => (flat(name).trim() === q && typed !== typed.toLowerCase() ? typed : name);          // your own accents and capitals stay
@@ -73,13 +80,18 @@ export function open(text) {
     const spot = (s, sure) => ({ name: sure ? mine(s.name) : s.name, lat: s.lat, lon: s.lon, ...(s.where ? { in: s.where } : {}), sure });
     const land = area(text); if (land && whole) return spot(ALSO[q] && typed === typed.toUpperCase() ? { ...land, name: typed } : flat(land.name) === q ? land : { ...land, name: typed === typed.toLowerCase() ? land.name : typed }, true);
     const s = nearest(SPOTS.filter((x) => flat(x.name) === q && near(x))); if (s) return spot(s, true);
-    const hits = scan(q, '', ok ? 900 : 40).filter((c) => !ok || ok(c)), same = hits.filter((c) => flat(c.name) === q).sort((a, b) => b.weight - a.weight)[0]; if (same) return town(same, true);
+    const close = (c) => !!around && km(around, c) < (around.reach || 1500), pull = (l) => [...l.filter(close), ...l.filter((c) => !close(c))];
+    const hits = scan(q, '', ok || around ? 900 : 40).filter((c) => !ok || ok(c)), same = pull(hits.filter((c) => flat(c.name) === q).sort((a, b) => b.weight - a.weight))[0];
+    const seen = pull(sights(q).filter((m) => m.exact && near(m)))[0], mark = () => ({ name: typed === typed.toLowerCase() ? seen.name : typed, lat: seen.lat, lon: seen.lon, ...(seen.in ? { in: seen.in, country: seen.country } : {}), sure: true });
+    if (seen && (!same || (close(seen) && !close(same)) || (seen.whole && same.weight < 62 && close(seen) === close(same)))) return mark();
+    if (same) return town(same, true);
     if (land && near(land) && !(parent && area(parent.name)?.name === land.name)) return spot(land, true);
-    const start = hits.find((c) => flat(c.name).startsWith(q + ' ')); if (start) return town(start, true, typed === typed.toLowerCase() ? typed.replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()) : typed);
+    const start = pull(hits).find((c) => flat(c.name).startsWith(q + ' ')); if (start) return town(start, true, typed === typed.toLowerCase() ? typed.replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()) : typed);
     // Nothing fits exactly, so look for the closest spelling.
     const max = Math.min(4, Math.floor(q.length * 0.34)); let best = null, score = max + 1; if (!max) return null;
     const look = (name, make) => { const n = flat(name), d = apart(q, n, max) + (n[0] === q[0] ? 0 : 1); if (d < score) { score = d; best = make; } };
     for (const x of [...SPOTS, ...AREAS]) if (near(x)) look(x.name, () => spot(x, false));
+    for (const m of landmarks()) if (near(m) && (!around || close(m))) for (const n of [...m.full, ...m.core]) look(n, () => ({ name: m.name, lat: m.lat, lon: m.lon, in: m.in, country: m.country, sure: false }));
     if (whole) for (const o of byName().values()) { const name = o.region || countries.of(o.cc); look(name, () => spot({ name, ...middle(o) }, false)); }
     let top = best ? Infinity : 0; const ranges = ok?.area.parts || [[0, total]];
     for (const [from, n] of ranges) for (let i = from; i < from + n; i++) {
@@ -111,4 +123,10 @@ export function points(text) {
   return out;
 }
 export const lights = () => raw().then(points);
+// What to offer under a box as someone types: whole regions and known spots, then towns with landmarks among them.
+export function suggest(text, book, { inside = null, around = null, max = 8 } = {}) {
+  const q = flat(text).trim(), a = !inside && q.length > 2 && book?.area(text), hand = spots(text), marks = sights(q).filter((m) => !inside || inside(m)), towns = book?.find(text, inside || around ? 400 : max) || [], exact = (c) => flat(c.name).trim() === q, near = (c) => !!around && km(around, c) < (around.reach || 1500);
+  const all = [...(a && !a.km ? [{ ...a, where: '' }] : []), ...hand, ...marks.filter((m) => m.exact && !towns.some(exact)).slice(0, 2), ...towns.slice(0, 2), ...marks.slice(0, 3), ...towns.slice(2)], list = all.filter((c, i) => all.findIndex((o) => o.name === c.name && km(o, c) < 30) === i), first = inside || near;
+  return [...list.filter(first), ...list.filter((c) => !first(c))].slice(0, max);
+}
 export const spots = (text) => { const q = flat(text).trim(); return q.length < 2 ? [] : [...AREAS, ...SPOTS].filter((s) => (' ' + flat(s.name)).includes(' ' + q)); };
