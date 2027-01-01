@@ -372,7 +372,7 @@ async function piece(e, known) {
   const media = [], take = async (f, name) => { media.push({ type: f.type, w: f.w, h: f.h, name, data: b64(await mediaBytes(f.file)) }); };
   for (const f of e.media) await take(f, /^audio/.test(f.type) ? f.name : undefined);
   if (e.section !== 'photos') for (const p of shownPhotos(e)) for (const f of p.media.filter((x) => x.thumb)) await take(f, p.title.trim() || undefined);
-  return { title: e.title, body: e.body, section: e.section, date: e.date, look: e.look ?? null, seed: e.id, up: known.has(e.up) ? e.up : undefined, links: known.size > 1 ? connected(entries(), e).map((o) => o.id).filter((id) => known.has(id)) : undefined, media };
+  return { title: e.title, body: e.body, section: e.section, date: e.date, look: e.look ?? null, pgn: e.pgn, seed: e.id, up: known.has(e.up) ? e.up : undefined, links: known.size > 1 ? connected(entries(), e).map((o) => o.id).filter((id) => known.has(id)) : undefined, media };
 }
 export async function share(e) {
   const rest = below(entries(), e), known = new Set([e.id, ...rest.map((x) => x.id)]), parts = [];

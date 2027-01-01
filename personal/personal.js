@@ -120,8 +120,8 @@ function hub() {
   let off;
   const draw = () => {
     ui.setGalaxies('personal', SECTIONS.map((s, i) => ({ key: s.id, name: s.name, about: s.about, color: s.color, href: `${P}/${s.id}`, seed: i * 2 + 40, grow: Math.min(0.5, inSection(s.id).length * 0.02) })));
-    const words = inSection('palabras').filter((e) => e.title), w = words[Math.floor(Date.now() / 3600000) % (words.length || 1)], drafts = store.allDrafts().filter(written);
-    fill('hub', drafts.length > 0 && h('p', {}, 'Unfinished: ', drafts.slice(-2).map((d, i) => [i > 0 && ', ', h('a', { href: `${P}/edit/${d.id}` }, nameOf(d))])), w && h('p', {}, h('a', { class: 'word', href: `${P}/e/${w.id}`, lang: 'es' }, w.title)));
+    const words = inSection('palabras').filter((e) => e.title), w = words[Math.floor(Date.now() / 3600000) % (words.length || 1)], drafts = store.allDrafts().filter(written), past = store.entries().filter((e) => e.date.slice(5) === today().slice(5) && e.date < today()).sort(newest)[0], years = past && +today().slice(0, 4) - +past.date.slice(0, 4);
+    fill('hub', drafts.length > 0 && h('p', {}, 'Unfinished: ', drafts.slice(-2).map((d, i) => [i > 0 && ', ', h('a', { href: `${P}/edit/${d.id}` }, nameOf(d))])), past && h('p', {}, years === 1 ? 'A year ago today: ' : `${years} years ago today: `, h('a', { href: `${P}/e/${past.id}` }, nameOf(past))), w && h('p', {}, h('a', { class: 'word', href: `${P}/e/${w.id}`, lang: 'es' }, w.title)));
   };
   return { group: 'personal', level: 1, scene: eye(), title: 'Personal', tap: () => { location.hash = `${P}/new/journal`; }, show() { steps(['personal'], ['settings', P + '/settings']); bar(); draw(); off = store.onChange(draw); }, leave() { off?.(); } };
 }
@@ -163,7 +163,7 @@ function searchPage(q) {
 
 // What a piece is joined to, and the button to join more. Photos are shown with the piece itself.
 function connections(e) {
-  const list = store.entries(), all = connected(list, e), trip = tripOf(list, e), others = all.filter((o) => o.id !== trip?.id && (e.section === 'photos' || !isPhoto(o)));
+  const list = store.entries(), all = connected(list, e), trip = tripOf(list, e), others = all.filter((o) => o.id !== trip?.id && (['photos', 'chess'].includes(e.section) || !isPhoto(o)));
   return h('section', { class: 'near' }, others.length > 0 && [h('h3', {}, 'Connected'), rows(others)], h('button', { class: 'join', onclick: () => connectTo(store.entry(e.id) || e, connected(store.entries(), e)) }, all.length ? 'Connect more' : 'Connect something'));
 }
 function entryPage(id) {
@@ -211,8 +211,8 @@ async function sharedPage(id, code, spot) {
       const urls = new Map([e, ...(e.parts || [])].flatMap((p) => p.media).map((f) => [f, store.blobUrl(f)])), clean = (p) => ({ ...p, tags: [], body: p.body.replace(/\[\[([^[\]\n]+)\]\]/g, '$1') }), url = (f) => urls.get(f);
       if (e.section === 'rabbit') { sent = { id, code, hole: sharedHole({ ...e, parts: e.parts || [] }, id, code, urls) }; return go(); }
       sky.morph(e.section === 'travel' ? world() : lookOf(e)); if (e.title) document.title = `${e.title} · lucashole`;
-      let board = null; if (e.pgn) { const m = await import('./chess.js'); sky.morph(m.chessScene); board = m.boardView({ pgn: e.pgn, body: e.body, editable: false }); }
-      fill('page read', h('div', { class: 'sky' }), board ? [h('article', {}, e.title && h('h2', {}, e.title)), board] : article(clean(e), { shared: true, url }), (e.parts || []).map((p) => h('div', { class: 'moment' }, h('p', { class: 'small' }, day(p.date, true)), article(clean(p), { shared: true, url, small: true })))); fading(0.5, 0.16);
+      if (e.pgn) { const m = await import('./chess.js'); sky.morph(m.chessScene); sky.dim(0.14); return fill('page game', m.boardView({ pgn: e.pgn, body: clean(e).body, editable: false, head: h('header', {}, e.title && h('h2', {}, e.title), h('p', { class: 'when' }, day(e.date, true))) })); }
+      fill('page read', h('div', { class: 'sky' }), article(clean(e), { shared: true, url }), (e.parts || []).map((p) => h('div', { class: 'moment' }, h('p', { class: 'small' }, day(p.date, true)), article(clean(p), { shared: true, url, small: true })))); fading(0.5, 0.16);
     } catch (x) { const p = h('p', { class: 'none' }); said(p, x); fill('page', h('div', { class: 'sky' }), p); }
   }, leave: unfade };
 }
