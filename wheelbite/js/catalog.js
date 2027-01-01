@@ -4,9 +4,11 @@
 //      'estimate' ballpark price and specs, still to be confirmed with a vendor
 // Physical sizes of batteries and enclosures are planning figures, not vendor drawings.
 
+// optional: a board is complete without it. many: you can pick more than one.
 export const SLOTS = [
   { id: 'deck', label: 'Deck', hint: 'Sets how long your battery can be and how the board feels.' },
   { id: 'trucks', label: 'Trucks', hint: 'Hanger width decides which motors fit side by side.' },
+  { id: 'bushings', label: 'Bushings', optional: true, hint: 'The cheapest way to change how a board rides. Pick by your weight.' },
   { id: 'wheels', label: 'Wheels', hint: 'Bigger rolls smoother and faster. Smaller climbs harder.' },
   { id: 'motors', label: 'Motors', hint: 'Sold as a pair. Lower KV pulls harder, higher KV spins faster.' },
   { id: 'drive', label: 'Drive', hint: 'Mounts plus pulleys or gears. Has to match trucks and wheels.' },
@@ -14,6 +16,7 @@ export const SLOTS = [
   { id: 'esc', label: 'ESC', hint: 'The controller between battery and motors.' },
   { id: 'enclosure', label: 'Enclosure', hint: 'Holds the battery and ESC under the deck.' },
   { id: 'remote', label: 'Remote', hint: 'Has to speak the same language as the ESC.' },
+  { id: 'gear', label: 'Gear', optional: true, many: true, hint: 'Lights, pads and bits. Add as many as you like.' },
 ];
 
 const LOADED = 'https://www.loadedboards.com/products/';
@@ -33,6 +36,12 @@ const decks = [
   deck('omakase', 'Loaded', 'Omakase', 137, 'listed', LOADED + 'omakase-longboard-deck', 851, 254, 527, 559, 'top', 'stiff', 4, 'mini', 'Wide, short and stubby. A great compact commuter.', { grip: true }),
   deck('tangent', 'Loaded', 'Tangent + brackets', 223, 'listed', LOADED + 'tangent-deck-with-brackets', 914, 248, 746, 746, 'bracket', 'stiff', 4.3, 'bracket', 'Rides inches off the ground. Very stable, very easy to push home.', { grip: true, low: true }),
   deck('coyote', 'Loaded', 'Coyote', 86, 'listed', LOADED + 'coyote-longboard-deck', 781, 213, 445, 445, 'top', 'stiff', 2.8, 'mini', 'Tiny cruiser. Fits under a desk, and fits a tiny battery.', { grip: true }),
+  deck('switchblade40', 'Landyachtz', 'Switchblade 40', 185, 'estimate', null, 1016, 254, 787, 800, 'drop', 'stiff', 4.9, 'cut', 'Locked-in downhill platform with deep concave.', { low: true }),
+  deck('pranayama', 'Pantheon', 'Pranayama', 170, 'listed', 'https://www.skatesusa.com/products/pantheon-pranayama-gas-guzzler-deck', 797, 235, 660, 660, 'drop', 'stiff', 3.6, 'cut', 'Tiny double drop. As low as it gets, so wheels top out at 90mm.', { low: true, maxWheel: 90 }),
+  deck('trip', 'Pantheon', 'Trip', 180, 'estimate', null, 838, 235, 692, 692, 'drop', 'stiff', 3.8, 'cut', 'Double-drop distance deck that turns into a sneaky commuter.', { low: true, maxWheel: 90 }),
+  deck('holypro', 'Trampa', 'HolyPro 35°', 215, 'estimate', null, 855, 228, 785, 785, 'mtb', 'medium', 4.4, 'mtb', 'The mountainboard deck e-builders reach for. Takes mountain trucks only.'),
+  deck('comp95', 'MBS', 'Comp 95', 120, 'estimate', null, 950, 230, 880, 880, 'mtb', 'medium', 5.3, 'mtb', 'Proper dirt deck with tips shaped to clear a drivetrain.'),
+  deck('colt90', 'MBS', 'Colt 90', 85, 'estimate', null, 900, 225, 840, 840, 'mtb', 'stiff', 5.6, 'mtb', 'The cheap way into a real mountainboard.'),
 ];
 
 const trucks = [
@@ -43,6 +52,8 @@ const trucks = [
   { id: 'paris180', brand: 'Paris', name: 'V3 180mm 50°', price: 57.95, src: 'listed', url: 'https://www.tactics.com/paris/longboard-trucks', hanger: 180, angle: 50, profiles: ['paris'], lb: 2.6, blurb: 'Surfy, flowing turn. Beloved by carvers.' },
   { id: 'bn220', brand: 'Boardnamics', name: '220mm precision', price: 180, src: 'estimate', hanger: 220, angle: 50, profiles: ['caliber', 'bn'], lb: 3.4, blurb: 'Wide enough for big motors, narrow enough for the street.' },
   { id: 'bn270', brand: 'Boardnamics', name: '270mm precision', price: 200, src: 'estimate', hanger: 270, angle: 50, profiles: ['caliber', 'bn'], lb: 3.9, blurb: 'Ultra-wide. Room for the biggest motors and air tires.' },
+  { id: 'infinity', brand: 'Trampa', name: 'Infinity mountain trucks', price: 260, src: 'estimate', hanger: 290, angle: 35, profiles: ['trampa'], mtb: true, lb: 6.2, blurb: 'Sprung trucks for grass, berms and small jumps.' },
+  { id: 'matrix2', brand: 'MBS', name: 'Metal Matrix II', price: 250, src: 'estimate', url: 'https://mountainboardsupplyco.bigcartel.com/product/mbs-metal-matrix-ii-truck-system-oil-slick-1', hanger: 300, angle: 35, profiles: ['matrix'], mtb: true, lb: 6.8, blurb: 'Adjustable springs and dampers. Built to be abused.' },
 ].map((t) => ({ ...t, slot: 'trucks' }));
 
 const FLIPSKY = 'https://flipsky.net/collections/e-skateboard';
@@ -54,7 +65,19 @@ const motors = [
   { id: 'f6374-140', name: '6374 140KV pair', price: 226, src: 'listed', url: FLIPSKY, can: 74, dia: 63, kv: 140, amps: 85, watts: 3500, lb: 3.9, blurb: 'Hill killer. Slower on top, relentless below.' },
   { id: 'f6384-190', name: '6384 190KV pair', price: 258, src: 'estimate', can: 84, dia: 63, kv: 190, amps: 100, watts: 4000, lb: 4.6, blurb: 'More copper, more heat headroom for heavy riders.' },
   { id: 'f63100-140', name: '63100 140KV pair', price: 380, src: 'estimate', can: 100, dia: 63, kv: 140, amps: 120, watts: 5500, lb: 5.8, blurb: 'Silly power. Only makes sense on air tires.' },
-].map((m) => ({ ...m, slot: 'motors', brand: 'Flipsky' }));
+  { id: 'dd75', brand: 'Elofty', name: 'Direct drive 75KV pair', price: 380, src: 'estimate', can: 68, dia: 72, kv: 75, amps: 45, watts: 1500, lb: 5.6, kind: 'direct', profiles: ['caliber'], cores: ['kegel'], minWheel: 85, blurb: 'No belts or gears. Silent, coasts freely, keeps real urethane.' },
+  { id: 'dd90', brand: 'Elofty', name: 'Direct drive 90KV pair', price: 380, src: 'estimate', can: 68, dia: 72, kv: 90, amps: 45, watts: 1500, lb: 5.6, kind: 'direct', profiles: ['caliber'], cores: ['kegel'], minWheel: 85, blurb: 'Faster than the 75 but weak off the line. Best as four-wheel drive.' },
+  { id: 'hub90', brand: 'Shop spec', name: '90mm hub motors + truck', price: 300, src: 'estimate', can: 54, dia: 90, kv: 75, amps: 40, watts: 900, lb: 5.8, kind: 'hub', hub: 90, blurb: 'Motors live inside the back wheels. Stealthy, simple, firm ride.' },
+  { id: 'hub105', brand: 'Shop spec', name: '105mm hub motors + truck', price: 360, src: 'estimate', can: 58, dia: 105, kv: 70, amps: 50, watts: 1200, lb: 7, kind: 'hub', hub: 105, blurb: 'Bigger sleeves take the edge off rough roads.' },
+].map((m) => ({ brand: 'Flipsky', ...m, slot: 'motors', integrated: !!m.kind }));
+
+// A set covers both trucks. Hardness is matched to rider weight in fit.js.
+const VENOM = 'https://www.motionboardshop.com/pages/bushings-for-cruising-carving';
+const bushings = [
+  { id: 'stock', brand: 'Whatever comes in the box', name: 'Stock bushings', price: 0, src: 'estimate', duro: 90, style: 'cone', color: '#8b9298', blurb: 'Usually around 90a. Fine for some riders, wrong for most.' },
+  ...[[78, '#5fd3ff'], [81, '#4f86ff'], [85, '#ffd02e'], [87, '#a35cff'], [90, '#ff3d3d'], [93, '#35c46a']].map(([duro, color]) => ({ id: 'venom' + duro, brand: 'Venom', name: `Barrel and cone ${duro}a`, price: 20, src: 'listed', url: VENOM, duro, style: 'cone', color, blurb: 'Barrel by the deck, cone below. Turns deep and comes back.' })),
+  ...[[85, '#4f86ff'], [88, '#ff6fb0'], [90, '#ffd02e'], [95, '#e8ffd0']].map(([duro, color]) => ({ id: 'riptide' + duro, brand: 'RipTide', name: `Double barrel ${duro === 88 ? '87.5' : duro}a`, price: 34, src: 'estimate', duro, style: 'barrel', color, blurb: 'Two barrels per truck. Steadier at speed, slower to turn.' })),
+].map((x) => ({ ...x, slot: 'bushings', lb: 0 }));
 
 const drives = [
   { id: 'bn-belt', brand: 'Boardnamics', name: 'Belt kit 16/36, Kegel', price: 130, src: 'estimate', type: 'belt', ratio: 2.25, teeth: '16/36', profiles: ['caliber'], cores: ['kegel'], minWheel: 80, lb: 1.6, blurb: 'Idler mounts and 15mm belts. Quiet and easy to service.' },
@@ -64,6 +87,8 @@ const drives = [
   { id: 'm1', brand: 'Boardnamics', name: 'M1 gear drive 2.78', price: 220, src: 'listed', url: 'https://forum.esk8.news/t/us-boardnamics-m1-gear-drives-street-2-78-ratio-straight-cuts/91227', type: 'gear', ratio: 2.78, teeth: '2.78:1', profiles: ['bn'], cores: ['kegel', 'abec'], minWheel: 85, lb: 2.4, blurb: 'Hardened steel gears. No belts to snap, a proud whine.' },
   { id: 'belt-at', brand: 'Shop spec', name: 'AT belt kit 15/66', price: 165, src: 'estimate', type: 'belt', ratio: 4.4, teeth: '15/66', profiles: ['caliber'], cores: ['at'], minWheel: 150, lb: 2.3, blurb: 'Deep reduction for turning big air tires.' },
   { id: 'moon', brand: 'Moon', name: 'AT gear drive 5.2', price: 480, src: 'estimate', url: 'https://atbshop.co.uk/electric-board-accessories/moon-e-skate-all-terrain-moon-drive-kit', type: 'gear', ratio: 5.2, teeth: '5.2:1', profiles: ['bn'], cores: ['at'], minWheel: 150, lb: 5.4, blurb: 'Sealed helical gears for dirt, gravel and grass.' },
+  { id: 'belt-matrix', brand: 'Shop spec', name: 'Mountain belt kit 15/66, MBS', price: 240, src: 'estimate', type: 'belt', ratio: 4.4, teeth: '15/66', profiles: ['matrix'], cores: ['at'], minWheel: 150, lb: 3.4, blurb: 'Clamps to Matrix hangers and clears the tips.' },
+  { id: 'belt-trampa', brand: 'Shop spec', name: 'Mountain belt kit 15/66, Trampa', price: 260, src: 'estimate', type: 'belt', ratio: 4.4, teeth: '15/66', profiles: ['trampa'], cores: ['at'], minWheel: 150, lb: 3.4, blurb: 'Made for wide Trampa hangers and big motors.' },
 ].map((d) => ({ ...d, slot: 'drive' }));
 
 const wheels = [
@@ -77,6 +102,7 @@ const wheels = [
   { id: 'cloud120', brand: 'Cloudwheel', name: 'Discovery 120mm', price: 149, src: 'listed', url: 'https://www.walmart.com/brand/maxfind/10039540', dia: 120, face: 65, duro: 'foam core', core: 'cloud', terrain: 'rough', color: '#2fd6c3', lb: 5.2, blurb: 'Even plusher. Likely needs risers on a top-mount.' },
   { id: 'air6', brand: 'Shop spec', name: '6" air tires + hubs', price: 199, src: 'estimate', dia: 155, face: 55, duro: 'air', core: 'at', terrain: 'dirt', color: '#ff4b33', lb: 8.4, blurb: 'Real air. Grass, gravel and terrible streets.' },
   { id: 'air7', brand: 'Shop spec', name: '7" air tires + hubs', price: 260, src: 'estimate', dia: 175, face: 58, duro: 'air', core: 'at', terrain: 'dirt', color: '#ff4b33', lb: 10.2, blurb: 'The go-anywhere size. Wants the widest trucks.' },
+  { id: 'air8', brand: 'Shop spec', name: '8" air tires + hubs', price: 280, src: 'estimate', dia: 200, face: 60, duro: 'air', core: 'at', terrain: 'dirt', color: '#ff4b33', lb: 12.4, blurb: 'Full mountainboard size. Rolls over roots and curbs.' },
 ].map((w) => ({ ...w, slot: 'wheels' }));
 
 // 21700 cells laid flat, 180mm across. `stack` halves the length and doubles the height.
@@ -123,8 +149,24 @@ const remotes = [
   { id: 'hwremote', brand: 'Hobbywing', name: 'Paired remote', price: 45, src: 'estimate', eco: 'hobbywing', screen: true, blurb: 'The one that goes with the Hobbywing ESC.' },
 ].map((r) => ({ ...r, slot: 'remote', lb: 0 }));
 
-export const PARTS = [...decks, ...trucks, ...wheels, ...motors, ...drives, ...batteries, ...escs, ...enclosures, ...remotes];
-export const byId = new Map(PARTS.map((p) => [p.id, p]));
+const gear = [
+  { id: 'lights', brand: 'ShredLights', name: 'SL-300 headlights, pair', price: 69.99, src: 'listed', url: 'https://bustinboards.com/products/shredlights-sl-300-skateboard-headlights', blurb: 'Clip under the front truck and light up cracks.' },
+  { id: 'taillights', brand: 'ShredLights', name: 'Tail lights, pair', price: 65, src: 'estimate', blurb: 'So the car behind you knows.' },
+  { id: 'fullface', brand: 'Any brand', name: 'Full-face helmet', price: 150, src: 'estimate', blurb: 'What we would wear above 25 mph.' },
+  { id: 'helmet', brand: 'Any brand', name: 'Skate helmet', price: 60, src: 'estimate', blurb: 'The minimum. Get one rated for bikes and skating.' },
+  { id: 'gloves', brand: 'Any brand', name: 'Slide gloves', price: 40, src: 'estimate', blurb: 'Pucks on your palms save your skin.' },
+  { id: 'wrists', brand: 'Any brand', name: 'Wrist guards', price: 30, src: 'estimate', blurb: 'Wrists go first in slow falls.' },
+  { id: 'knees', brand: 'Any brand', name: 'Knee pads', price: 45, src: 'estimate', blurb: 'Nobody regrets knee pads.' },
+  { id: 'footstop', brand: 'Any brand', name: 'Footstop', price: 20, src: 'estimate', blurb: 'Bolts on at the front truck so your foot stays put under braking.' },
+  { id: 'fenders', brand: 'Any brand', name: 'Mud guards', price: 45, src: 'estimate', blurb: 'For wet days on big wheels.' },
+  { id: 'tool', brand: 'Any brand', name: 'Skate tool', price: 15, src: 'estimate', blurb: 'Axle nuts, kingpins and truck bolts in one pocket.' },
+].map((g) => ({ ...g, slot: 'gear', lb: 0 }));
+
+// Not a part, but it changes the price and the maths, so it travels with the build.
+const layouts = [{ id: '4wd', slot: 'layout', brand: 'Setup', name: 'Four-wheel drive', price: 0, lb: 0 }];
+
+export const PARTS = [...decks, ...trucks, ...bushings, ...gear, ...wheels, ...motors, ...drives, ...batteries, ...escs, ...enclosures, ...remotes];
+export const byId = new Map([...PARTS, ...layouts].map((p) => [p.id, p]));
 export const inSlot = (slot) => PARTS.filter((p) => p.slot === slot);
 
 // Placeholder business numbers. Change these before any real launch.
