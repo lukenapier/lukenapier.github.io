@@ -1,5 +1,9 @@
+import { land, W, H } from './personal/land.js';
+
 // A cloud of particles that folds itself into shapes. Every position is worked out on the GPU
 // from four random numbers per particle, so nothing is simulated or stored between frames.
+
+// Other files steer it through the exported `sky`: dive into another scene, change shape, place galaxies.
 
 const SHAPES = [
   // folds, twist, melt, mirrors: where each shape starts. tilt: resting camera pitch.
@@ -11,8 +15,10 @@ const SHAPES = [
   { id: 'torus', name: 'Torus', folds: 6, twist: 1, melt: 0.1, mirrors: 1, tilt: 0.75 },
   { id: 'serpents', name: 'Serpents', folds: 5, twist: 1, melt: 0.15, mirrors: 1, tilt: 0.05 },
 ];
+// Shapes that only exist inside the miniverses, numbered after the ones above.
+export const SHAPE = { jellyfish: 0, veil: 1, spiral: 2, flower: 3, torus: 4, serpents: 5, cube: 6, chess: 7, board: 8, eye: 9, globe: 10 };
 // cycles: colours slowly travel along the shape.
-const PALETTES = [
+export const PALETTES = [
   { id: 'vine', name: 'Vine', stops: ['#00d68f', '#c6f432', '#ffab1a', '#ff2a8a', '#7a2cff'], cycles: true },
   { id: 'hyper', name: 'Hyperspace', stops: ['#ff1fa8', '#8a2bff', '#1c6bff', '#00f0e0', '#ffe13a'], cycles: true },
   { id: 'spirit', name: 'Spirit', stops: ['#1540ff', '#1f9dff', '#8fdcff', '#2f6bff', '#5a35ff'] },
@@ -29,6 +35,29 @@ const SLIDERS = [
 const shapeDefaults = (i) => { const { folds, twist, melt, mirrors } = SHAPES[i]; return { folds, twist, melt, mirrors }; };
 const DEFAULTS = { shape: 0, palette: 0, trails: 0.5, speed: 1, ...shapeDefaults(0) };
 
+// Chess pieces. Turned ones are an outline spun around: [radius, height] from foot to crown.
+const TURNED = [
+  [[0, -1], [.62, -1], [.64, -.84], [.52, -.76], [.5, -.68], [.3, -.52], [.2, -.1], [.2, .12], [.38, .2], [.38, .26], [.2, .32], [.34, .46], [.4, .64], [.34, .84], [.18, .96], [0, 1]],
+  [[0, -1.3], [.66, -1.3], [.68, -1.14], [.54, -1.06], [.52, -.96], [.3, -.76], [.19, -.2], [.2, .3], [.42, .38], [.42, .46], [.24, .52], [.36, .68], [.38, .86], [.28, 1.08], [.1, 1.24], [.1, 1.32], [0, 1.4]],
+  [[0, -1.1], [.68, -1.1], [.7, -.92], [.58, -.84], [.55, -.72], [.38, -.56], [.33, -.1], [.36, .4], [.54, .5], [.54, .98], [.38, .98], [.38, .78], [0, .78]],
+  [[0, -1.45], [.7, -1.45], [.72, -1.26], [.58, -1.18], [.54, -1.06], [.32, -.84], [.2, -.2], [.23, .5], [.46, .58], [.46, .66], [.26, .74], [.34, .98], [.52, 1.26], [.4, 1.2], [.2, 1.3], [.13, 1.42], [0, 1.48]],
+  [[0, -1.5], [.7, -1.5], [.72, -1.3], [.58, -1.22], [.55, -1.1], [.33, -.88], [.22, -.2], [.25, .5], [.48, .58], [.48, .66], [.28, .74], [.36, .98], [.48, 1.18], [.44, 1.24], [.2, 1.34], [0, 1.36]],
+];
+const LATHE = 20;
+// Spread the points by surface area, so wide parts don't look thinner than narrow ones.
+const lathe = TURNED.flatMap((line) => {
+  const at = [0]; for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]]; at.push(at[i - 1] + Math.hypot(a[0] - b[0], a[1] - b[1]) * (.25 + (a[0] + b[0]) / 2)); }
+  const out = [];
+  for (let k = 0; k < LATHE; k++) { const d = at.at(-1) * k / (LATHE - 1); let i = 1; while (i < at.length - 1 && at[i] < d) i++; const f = (d - at[i - 1]) / (at[i] - at[i - 1]); out.push(line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f); }
+  return out;
+});
+// The knight is cut from a flat outline and puffed up: outline x y, then the middle of the body next to it.
+const HORSE = [
+  [-.34, -.62, 0, -.5], [-.3, -.35, .02, -.35], [-.14, -.1, .08, -.15], [-.06, .1, .12, .05], [-.24, .06, .08, .25], [-.42, .0, -.2, .3], [-.56, -.06, -.42, .2], [-.74, .0, -.55, .2], [-.8, .16, -.55, .26],
+  [-.7, .36, -.45, .34], [-.5, .6, -.3, .5], [-.3, .82, -.12, .64], [-.24, .98, -.08, .74], [-.2, 1.2, -.1, .9], [-.04, 1.02, .02, .74], [.16, .96, .1, .66], [.38, .78, .2, .5], [.52, .5, .28, .3],
+  [.58, .18, .3, .08], [.56, -.14, .26, -.15], [.48, -.42, .18, -.38], [.42, -.62, .1, -.5], [.2, -.66, .06, -.52], [-.1, -.66, 0, -.52],
+].flat();
+
 const VERT = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 a;
@@ -38,7 +67,12 @@ uniform vec2 uRot, uMouse;
 uniform float uPush, uShift;
 uniform vec3 uPal[5];
 uniform vec4 uTint;
+uniform float uCam, uSuck, uSwirl, uPulse, uOpen, uTurn, uAct, uPinN;
+uniform vec2 uLathe[${LATHE * 5}];
+uniform vec4 uHorse[24], uPins[24];
+uniform sampler2D uLand;
 out vec3 vCol;
+vec3 gCol, gN; float gOwn, gSolid;   // a shape can bring its own colour, and a surface direction so its back stays dim
 const float TAU = 6.2831853;
 
 float h(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
@@ -55,6 +89,39 @@ vec3 flow(vec3 p, float t) {
   return q - p;
 }
 
+vec3 quarter(vec3 v, int ax, float s, float c) {
+  if (ax == 0) return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+  if (ax == 1) return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x);
+  return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+}
+vec3 lathed(int row, float u, float ph, out vec3 n) {
+  float k = clamp(u, 0., .9999) * ${LATHE - 1}.; int i = row * ${LATHE} + int(k);
+  vec2 A = uLathe[i], B = uLathe[i + 1], q = mix(A, B, fract(k)), d = normalize(B - A + 1e-5);
+  n = vec3(d.y * cos(ph), -d.x, d.y * sin(ph));
+  return vec3(q.x * cos(ph), q.y, q.x * sin(ph));
+}
+vec3 piece(int k, float r3, float r2, out vec3 n) {       // pawn, knight, bishop, rook, queen, king
+  float ph = TAU * a.y, u = a.x;
+  if (r3 < .3) ph = TAU * (floor(a.y * 24.) + .5) / 24.;
+  else if (r3 < .55) u = (floor(a.x * 34.) + .5) / 34.;
+  if (k == 1) {
+    if (a.x < .32) { vec3 p = lathed(3, a.x * 1.15, ph, n); p.y += .22; return p; }
+    float s = (a.x - .32) / .68 * 24.; int i = int(s);
+    vec4 H = mix(uHorse[i], uHorse[(i + 1) % 24], fract(s));
+    float q = r3 < .3 ? 1. : r3 < .55 ? (floor(r2 * 5.) + .5) / 5. : sqrt(r2), z = sqrt(max(0., 1. - q * q)) * (a.y < .5 ? 1. : -1.);
+    vec2 xy = mix(H.zw, H.xy, q);
+    n = normalize(vec3((H.xy - H.zw) * q * 2., z).xyz + vec3(0., 0., z));
+    return vec3(xy.x, xy.y * 1.08 - .08, z * .27);
+  }
+  int row = k == 0 ? 0 : k - 1;
+  vec3 p = lathed(row, u, ph, n);
+  if (k == 3 && p.y > .74) p.y -= .2 * step(0., cos(ph * 6.));                     // battlements
+  if (k == 4 && p.y > 1.05 && p.y < 1.29) p.y += .1 * cos(ph * 8.);                // points of the crown
+  if (k == 2 && abs(p.y - .9 - p.x * .9) < .05 && p.x > 0.) p.xz *= .6;            // the cut in the hat
+  if (k == 5 && a.x > .955) { float w = (r2 - .5); p = a.y < .5 ? vec3(w * .34, 1.6, 0.) : vec3(0., 1.56 + w * .44, 0.); p += .05 * (vec3(r3, a.z, a.w) - .5); n = vec3(0., 0., 1.); }
+  return p;
+}
+
 // Returns position. c is where to look in the palette, e is brightness.
 vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
   int id = int(cfg.x + .5);
@@ -62,7 +129,7 @@ vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
   float r1 = h(a.x * 13.1 + a.w * 3.7), r2 = h(a.y * 17.7 + a.z * 5.3), r3 = h(a.z * 11.9 + a.x * 7.1);
   vec3 g = vec3(r1, r2, r3) - .5;                 // small jitter
   float dust = pow(a.w, 9.);                      // a few stragglers wander far off
-  vec3 p; e = 1.; loose = 1.;
+  vec3 p; e = 1.; loose = 1.; gCol = vec3(0.); gOwn = 0.; gSolid = 0.; gN = vec3(0., 0., 1.);
 
   if (id == 0) {                                  // jellyfish
     if (a.z < .42) {
@@ -133,6 +200,100 @@ vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
     p = vec3((R + r * cos(w)) * cos(u + t * .06), r * sin(w), (R + r * cos(w)) * sin(u + t * .06));
     p += g * (.014 + .9 * dust);
     c = .5 + .5 * sin(w) * .55 + u / TAU; e = a.z < .2 ? .5 : .95; loose = .4;
+  } else if (id == 6) {                           // a 3x3 cube that scrambles itself and then solves itself
+    float f = floor(a.y * 6.), sg = mod(f, 2.) * 2. - 1.; int ax = int(f * .5);
+    vec2 cell = floor(vec2(a.x, a.z) * 3.) - 1., q = fract(vec2(a.x, a.z) * 3.) * 2. - 1.;
+    if (r3 < .5) { float m = max(abs(q.x), abs(q.y)); q /= mix(m, 1., r2 * .12); }   // crisp sticker edges
+    else if (r3 < .62) q *= .35;
+    q *= 1. - .08 * dot(q * q, q.yx * q.yx);
+    vec2 w = cell + q * .41;
+    vec3 v = ax == 0 ? vec3(sg * 1.5, w) : ax == 1 ? vec3(w.y, sg * 1.5, w.x) : vec3(w, sg * 1.5);
+    vec3 cl = ax == 0 ? vec3(sg, cell) : ax == 1 ? vec3(cell.y, sg, cell.x) : vec3(cell, sg);
+    vec3 nn = ax == 0 ? vec3(sg, 0., 0.) : ax == 1 ? vec3(0., sg, 0.) : vec3(0., 0., sg);
+    float T0 = mod(uTurn, 21.); int k = int(T0); float fr = smoothstep(.05, .85, fract(T0));
+    for (int i = 0; i < 20; i++) {
+      if (i > k) break;
+      int j = i < 10 ? i : 19 - i; int mx = (j * 2 + j / 3) % 3;
+      float layer = h(float(j) + 2.3) > .5 ? 1. : -1., dir = (h(float(j) + 7.7) > .5 ? 1. : -1.) * (i < 10 ? 1. : -1.);
+      if (abs(cl[mx] - layer) > .5) continue;
+      float an = (i < k ? 1. : fr) * 1.5707963 * dir, sn = sin(an), cs = cos(an);
+      v = quarter(v, mx, sn, cs); nn = quarter(nn, mx, sn, cs);
+      if (i < k) cl = floor(quarter(cl, mx, sn, cs) + .5);
+    }
+    p = v * .62 + g * (.008 + dust * .7); gN = nn; gSolid = 1.;
+    gCol = f < .5 ? vec3(1., .28, .02) : f < 1.5 ? vec3(1., .02, .07) : f < 2.5 ? vec3(1., .78, .05) : f < 3.5 ? vec3(.72, .8, 1.) : f < 4.5 ? vec3(.02, .28, 1.) : vec3(.02, .85, .25);
+    gOwn = .94; c = f / 6.; e = .92; loose = .05;
+  } else if (id == 7) {                           // chess pieces turning into each other
+    if (a.w < .13) {                              // a board of light under them
+      float cx = floor(a.x * 8.), cz = floor(a.z * 4.) * 2. + mod(cx, 2.);
+      vec2 q = vec2(fract(a.x * 8.), fract(a.z * 4.)) - .5; if (r3 < .4) q /= 2. * max(abs(q.x), abs(q.y));
+      p = vec3((cx - 3.5 + q.x * .88) * .44, -1.5, (cz - 3.5 + q.y * .88) * .44) + g * .01;
+      c = .62 + .05 * cx; e = .9 * smoothstep(2.3, .6, length(p.xz)); loose = .1;
+    } else {
+      float T0 = uTurn / 3.6, m = clamp((fract(T0) - .68) / .32 * 1.5 - a.w * .5, 0., 1.); int k = int(mod(floor(T0), 6.));
+      m = m * m * (3. - 2. * m);
+      vec3 n1, n2; p = piece(k, r3, r2, n1);
+      if (m > 0.) { vec3 p2 = piece((k + 1) % 6, r3, r2, n2); float an = sin(m * 3.14159); p = mix(p, p2, m); p.xz *= rot(an * 1.4 + p.y * an); p.xz *= 1. + an * .35 * (a.z + .2); n1 = mix(n1, n2, m); }
+      p += g * (.012 + dust * .8); gN = n1; gSolid = .9 * (1. - sin(m * 3.14159) * .7);
+      c = .1 + .18 * p.y; e = 1.05; loose = .06;
+    }
+    p *= .98; p.y += .06;
+  } else if (id == 8) {                           // a longboard carving
+    float lean = sin(t * .9) * .24, air = sin(3.14159 * smoothstep(.05, .75, uAct)), roll = lean + TAU * smoothstep(.1, .68, uAct);
+    if (a.z < .56) {
+      float u = a.x * 2. - 1., s = r3 < .34 ? sign(a.y - .5) : a.y * 2. - 1.;
+      if (r3 > .34 && r3 < .6) s = (floor(a.y * 9.) + .5) / 4.5 - 1.;
+      float au = abs(u), hw = .47 * sqrt(max(0., 1. - pow(au, 7.))) * (.8 + .2 * cos(u * 6.2));
+      p = vec3(u * 1.72, .05 * s * s + .24 * smoothstep(.74, 1., au) - .05 * cos(u * 1.57), s * hw);
+      p.y -= (r2 < .5 ? .05 : 0.) * (1. - step(.34, r3) * .3); c = .05 + u * .1 + abs(s) * .14; e = 1.; loose = .05;
+    } else if (a.z < .8) {
+      float k = floor(a.x * 4.), sx = mod(k, 2.) * 2. - 1., sz = floor(k * .5) * 2. - 1., v = fract(a.x * 4.);
+      float an = TAU * v, rad = .19, zz = (a.y - .5) * .2;
+      if (r3 < .4) { an = TAU * (floor(v * 5.) + .5) / 5.; rad *= r2; zz = .1 * sz; } else if (r3 < .7) zz = .1 * sign(a.y - .5);
+      an -= uTurn * 5.;
+      p = vec3(sx * 1.08 + cos(an) * rad, -.3 + sin(an) * rad, sz * .46 + zz + sx * sin(t * .9) * .05); c = .5; e = 1.2; loose = .05;
+    } else if (a.z < .85) {
+      float sx = a.x < .5 ? -1. : 1.; p = vec3(sx * 1.08 + g.x * .09, -.3 + .22 * (r2 < .35 ? a.y : 0.), (r2 < .35 ? g.y * .2 : a.y * .86 - .43)); c = .8; e = .9; loose = .05;
+    } else {                                      // the road going by
+      float lane = floor(a.x * 34.); float x = 2.9 - mod(h(lane) * 5.8 + a.y * .9 + uTurn * (1.1 + h(lane + 9.)), 5.8);
+      p = vec3(x, -.56, (h(lane + 3.) - .5) * 3.4); p += g * .02; c = .62 + .3 * h(lane); e = .55 * a.y * smoothstep(2.9, 1.6, abs(x)); loose = .1;
+      air = 0.; roll = 0.;
+    }
+    p.y += .25; p.zy *= rot(roll); p.y += air * .95 - .2; p += g * (.01 + dust * .8);
+    if (a.z < .85) p.xz *= rot(sin(t * .9 - .7) * .2);
+    p *= mix(.84, .98, clamp(uAspect, 0., 1.));
+  } else if (id == 9) {                           // an eye that follows you, and shuts when this place is locked
+    float op = uOpen * (1. - .96 * smoothstep(.985, 1., sin(t * .7)) * step(.5, uOpen));
+    vec2 look = uMouse * vec2(.3, .16) * uPush + .05 * vec2(sin(t * .4), cos(t * .31));
+    if (a.z < .36) {                              // lids, echoing outward
+      float n = floor(a.y * 9.), u = a.x * 2. - 1., sg = r3 < .5 ? 1. : -1., lift = sg > 0. ? mix(-.44, 1., op) : mix(.5, .85, op);
+      float cv = pow(max(0., 1. - u * u), .8 + n * .03), am = .86 * lift + n * n * .012 + n * .05 + .02 * sin(t * .8 - n * .7) * n;
+      p = vec3(u * (1.62 + n * .045), cv * (sg * (am - .86 * lift) + .86 * (sg > 0. ? lift : -lift)), -.02 * n - .25 * u * u);
+      p.y += .035 * n * .3 * sin(u * F * 3. + t * .6 + n) * cv;
+      c = .55 + n * .07; e = 1.3 - n * .11; loose = .15;
+    } else {
+      float ph = TAU * a.y, s = r2; if (r3 < .75) ph = TAU * (floor(a.y * F * 9.) + .5 + .2 * g.x) / (F * 9.);
+      float pupil = .2 + .05 * sin(t * .9) + .06 * uPulse, R;
+      if (a.z < .9) { R = mix(pupil, .76, sqrt(s)); ph += T * .5 * sin(s * 5. + t * .3) * (1. - s) + .05 * sin(s * 20. - t); R *= 1. + .05 * cos(ph * F) * s; c = s * .55 + .03 * cos(ph * F); e = 1.15 - .3 * s; }
+      else { R = .95 + .75 * s; c = .95; e = .22; }
+      p = vec3(vec2(cos(ph), sin(ph)) * R + look * step(a.z, .9), .22 * cos(min(R, 1.) * 1.5));
+      float cv = pow(max(0., 1. - p.x * p.x / 2.6), .8) * .86, up = cv * mix(-.44, 1., op), dn = -cv * mix(.5, .85, op);
+      e *= step(dn - .02, p.y) * step(p.y, up + .02); loose = .1;
+    }
+    p += g * (.012 + .9 * dust);
+  } else if (id == 10) {                          // the world, with your places on it
+    float la, lo; const float GR = 1.42;
+    if (uPinN > .5 && a.w < .05) {
+      vec4 pin = uPins[int(a.x * uPinN)]; la = pin.x; lo = pin.y; float up = a.y * a.y;
+      vec3 d = vec3(cos(la) * sin(lo), sin(la), cos(la) * cos(lo)); gN = d; gSolid = .8;
+      p = d * (GR + .34 * up) + g * (.05 * (1. - up) + .012); gCol = pin.z > .5 ? vec3(.62, .3, 1.) : vec3(1., .2, .5); gOwn = 1.; e = 2.; loose = 0.;
+    } else {
+      bool on = false; float q = a.x, w = a.y;
+      for (int i = 0; i < 5; i++) { la = asin(2. * q - 1.); lo = (w * 2. - 1.) * 3.14159; if (texture(uLand, vec2(w, la / 3.14159 + .5)).r > .5) { on = true; break; } q = h(q * 7.13 + a.z + float(i)); w = h(w * 5.7 + a.w + float(i) * 1.7); }
+      if (!on) { la = asin(2. * a.x - 1.); if (r3 < .5) la = (floor(a.x * 12.) - 5.5) / 12. * 2.9; else lo = (floor(a.y * 24.) + .5) / 24. * TAU; }
+      vec3 d = vec3(cos(la) * sin(lo), sin(la), cos(la) * cos(lo));
+      p = d * GR + g * (.012 + .9 * dust); gN = d; gSolid = 1.; c = on ? .18 + la * .16 : .62; e = on ? 1.25 : .28; loose = .03;
+    }
   } else {                                        // serpents: two snakes climbing each other
     float s = a.x, side = floor(a.y * 2.), y = (s * 2. - 1.) * 1.7;
     float ang = T * y * 2.3 + side * 3.14159 - t * .22, dir = r3 < .5 ? 1. : -1.;
@@ -151,8 +312,11 @@ vec3 shape(vec4 cfg, float t, out float c, out float e, out float loose) {
 vec3 place(vec4 cfg, float t, out float c, out float e) {
   float loose;
   vec3 p = shape(cfg, t, c, e, loose);
+  p *= 1. + .07 * uPulse; e *= 1. + .5 * uPulse;
   p += flow(p * .9, t * .8) * uMelt * (.55 + .75 * loose);
   p.xz *= rot(uRot.x); p.yz *= rot(uRot.y);
+  gN.xz *= rot(uRot.x); gN.yz *= rot(uRot.y);
+  e *= mix(1., .12 + .95 * smoothstep(-.25, .6, gN.z), gSolid);
   float M = floor(cfg.w + .5);                    // kaleidoscope: turn and flip copies around the view
   if (M > 1.5) {
     float k = floor(h(a.w * 31.7 + a.y * 9.1) * M);
@@ -164,22 +328,25 @@ vec3 place(vec4 cfg, float t, out float c, out float e) {
 }
 
 void main() {
-  float c, e, size = 1.; vec3 p;
+  float c, e, size = 1., own = 0.; vec3 p, hue = vec3(0.);
   int id = gl_VertexID;
   if (id % 380 == 0) {                              // loose dust, always falling
     p = vec3((a.x - .5) * 7., 3. - mod(a.y * 6. + uTime * (.05 + .1 * a.z), 6.), (a.z - .5) * 4.);
     p.x += .12 * sin(uTime * .4 + a.w * 40.);
     c = a.w; e = 1.6; size = 1.5;
   } else {
-    p = place(uTo, uTime, c, e);
+    p = place(uTo, uTime, c, e); hue = gCol; own = gOwn;
     if (uMix < 1.) {
       float c0, e0; vec3 p0 = place(uFrom, uTime, c0, e0);
       float m = smoothstep(0., 1., clamp(uMix * 1.5 - a.w * .5, 0., 1.));           // stragglers arrive last
       p = mix(p0, p, m) + sin(m * 3.14159) * .35 * (vec3(a.x, a.y, a.z) - .5);
-      c = mix(c0, c, m); e = mix(e0, e, m);
+      c = mix(c0, c, m); e = mix(e0, e, m); hue = mix(gCol, hue, own > 0. ? gOwn > 0. ? m : 1. : 0.); own = mix(gOwn, own, m);
     }
   }
-  float depth = 4.6 - p.z;
+  float away = length(p.xy);                        // falling in: everything winds toward the middle
+  p.xy *= rot(uSwirl / (.35 + away)); p.xy *= 1. - uSuck * .8;
+  float depth = 4.6 - p.z - uCam;
+  if (depth < .06) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; vCol = vec3(0.); return; }
   float fit = clamp(uAspect * 1.25, .62, 1.);
   vec2 s = vec2(p.x, p.y + .12) * 2.05 * fit / depth;
   vec2 d = s - uMouse * vec2(uAspect, 1.);
@@ -189,11 +356,46 @@ void main() {
   float px = uPoint * (.75 + .9 * a.w * a.w) * size * 4.6 / depth;
   float glow = 1.;
   if (id % 290 == 1) { px *= 7.; glow = .05; }     // soft out-of-focus specks
+  px = min(px, 46.);
   gl_PointSize = max(1., px * uDpr);
   float shrink = min(1., px * uDpr);
-  vec3 col = mix(pal(c - uShift), uTint.rgb, uTint.a);
-  float near = clamp(1.25 - (depth - 4.6) * .3, .35, 1.7);
+  vec3 col = mix(mix(pal(c - uShift), hue, own), uTint.rgb, uTint.a);
+  float near = clamp(1.25 - (depth - 4.6) * .3, .35, 1.7) * min(1., 4.6 / (depth * .55 + 1.)) ;
+  near *= smoothstep(.06, .9, depth);
   vCol = col * e * near * glow * shrink * shrink * uGain;
+}`;
+
+// Little galaxy clusters. Each one is a handful of galaxies of its own, placed on the screen by the page.
+const FAR = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 a;
+uniform vec4 uAt[6], uHue[6];            // x, y, size, seed / colour, brightness
+uniform float uTime, uAspect, uDpr, uGather, uSwirl, uGain, uN, uPoint;
+uniform vec2 uMouse; uniform float uPush;
+out vec3 vCol;
+const float TAU = 6.2831853;
+float h(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+mat2 rot(float t) { float c = cos(t), s = sin(t); return mat2(c, s, -s, c); }
+void main() {
+  int k = gl_VertexID % int(uN); vec4 C = uAt[k], H = uHue[k];
+  float pick = h(a.w * 7.7 + a.x * 3.1), n = pick < .42 ? 0. : 1. + floor((pick - .42) / .58 * 9.), s = C.w * 17. + n * 3.7;
+  float r = pow(a.x, 1.7), big = n < .5 ? .5 : .1 + .15 * h(s + 1.), kind = h(s + 2.), arms = 2. + floor(h(s + 3.) * 2.);
+  vec3 p;
+  if (n < .5 || kind < .6) {
+    float ang = floor(a.y * arms) * TAU / arms + 4.6 * pow(r, .6) + (a.z + a.w - 1.) * .9 / (.5 + r) - uTime * (.16 + .2 * h(s)) * (n < .5 ? .6 : 1.);
+    p = vec3(cos(ang) * r, (h(a.y * 9. + a.z) - .5) * .1 * (1. - r), sin(ang) * r);
+  } else { float an = TAU * a.y, v = a.z * 2. - 1.; p = vec3(vec2(cos(an), sin(an)) * sqrt(1. - v * v), v * .6).xzy * r * .8; }
+  p.yz *= rot(.45 + h(s + 4.) * 1.3 + .1 * sin(uTime * .2 + s)); p.xy *= rot(h(s + 5.) * TAU);
+  p *= big;
+  if (n > .5) { float an = h(s + 6.) * TAU + uTime * .03 * (h(s + 7.) - .3), d = .5 + .55 * h(s + 8.); p += vec3(cos(an) * d, sin(an) * d * .72, h(s + 9.) - .5); }
+  if (a.w > .965) p = vec3(h(a.x * 5.) - .5, h(a.y * 5.) - .5, 0.) * 2.6;
+  vec2 q = C.xy * vec2(uAspect, 1.) + p.xy * C.z + uMouse * uPush * .018 * (1. + p.z);
+  q *= rot(uSwirl * uGather / (.25 + length(q))); q *= 1. - uGather;
+  gl_Position = vec4(q.x / uAspect, q.y, 0., 1.);
+  float core = exp(-r * 5.);
+  vec3 col = mix(H.rgb, H.brg, .5 * h(s + 11.) * step(.5, n) + .35 * r); col = mix(col, vec3(1., .93, .85), core * .6);
+  gl_PointSize = max(1., uPoint * (.7 + .8 * a.z * a.z) * uDpr);
+  vCol = col * H.a * uGain * (.35 + .9 * core + .25 * a.z) * (1. - uGather * uGather);
 }`;
 
 const FRAG = `#version 300 es
@@ -209,13 +411,13 @@ void main() { uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = 
 const ECHO = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
-uniform sampler2D uScene, uPrev; uniform vec2 uPx; uniform float uKeep;
+uniform sampler2D uScene, uPrev; uniform vec2 uPx; uniform float uKeep, uZoom;
 void main() {
   vec3 now = vec3(0.); float sum = 0.;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
     float w = exp(-float(x * x + y * y) * .3); now += w * texture(uScene, uv + vec2(x, y) * uPx * .8).rgb; sum += w;
   }
-  vec2 q = (uv - .5) * .9965; float a = .0016; q = mat2(cos(a), sin(a), -sin(a), cos(a)) * q + .5;
+  vec2 q = (uv - .5) * uZoom; float a = .0016; q = mat2(cos(a), sin(a), -sin(a), cos(a)) * q + .5;
   vec3 old = vec3(0.);
   for (int i = 0; i < 4; i++) old += texture(uPrev, q + (vec2(i & 1, i >> 1) - .5) * uPx * 1.7).rgb;
   o = vec4(now / sum * (1. - uKeep) + old * .25 * uKeep, 1.);
@@ -255,9 +457,14 @@ function load() {
 }
 const set = load();
 const save = () => { try { localStorage.setItem('sky', JSON.stringify(set)); } catch { /* fine */ } };
-const config = () => [set.shape, set.folds, set.twist, set.mirrors];
+// The homepage shows what the person picked. Every other place brings its own scene.
+let scene = null;
+const now = () => scene || { ...set, pal: PALETTES[set.palette].stops, cycles: PALETTES[set.palette].cycles, tilt: SHAPES[set.shape].tilt, faces: SHAPES[set.shape].faces };
+const config = () => { const s = now(); return [s.shape, s.folds, s.twist, s.mirrors]; };
+export const make = (o) => { const base = SHAPES[o.shape] || { folds: 6, twist: 1, melt: 0.02, mirrors: 1, tilt: 0.3 }, p = PALETTES[o.palette ?? 0]; return { trails: 0.35, speed: 1, faces: base.faces, folds: base.folds, twist: base.twist, melt: base.melt, mirrors: base.mirrors, tilt: base.tilt, pal: p.stops, cycles: p.cycles, sway: 0.45, yaw: 0, ...o }; };
 
-const view = { yaw: 0.4, pitch: 0, vy: 0, tilt: SHAPES[set.shape].tilt, melt: set.melt, shift: 0, mouse: [0, 0], push: 0, pushGoal: 0, tint: [1, 1, 1, 0], tintGoal: 0, pal: PALETTES[set.palette].stops.map(rgb) };
+const view = { yaw: 0.4, pitch: 0, vy: 0, tilt: SHAPES[set.shape].tilt, melt: set.melt, shift: 0, mouse: [0, 0], push: 0, pushGoal: 0, tint: [1, 1, 1, 0], tintGoal: 0, pal: PALETTES[set.palette].stops.map(rgb), turn: 0, act: 0, pulse: 0, pulseGoal: 0, open: 1, openGoal: 1, dim: 1, dimGoal: 1, drop: 0 };
+let galaxies = [], pins = [], trip = null, acting = null, onTap = null;
 let from = config(), to = config(), mix = 1, time = 20;
 
 function morph() {
@@ -315,6 +522,21 @@ $('reset').addEventListener('click', () => { const { shape, palette } = set; Obj
 sync();
 
 const pointers = new Map();
+let press = null;
+const letGo = () => { clearTimeout(press?.timer); press = null; };
+// Is this spot on the shape in the middle?
+const onHeart = (x, y) => Math.hypot(x - innerWidth / 2, y - innerHeight * 0.48) < Math.min(innerWidth * 0.42, innerHeight * 0.36);
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button === 0 && onHeart(e.clientX, e.clientY)) { letGo(); press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { press = null; onTap?.('hold'); }, 550) }; } else letGo();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9) letGo();
+  canvas.style.cursor = onTap && e.pointerType === 'mouse' && !pointers.size && onHeart(e.clientX, e.clientY) ? 'pointer' : '';
+});
+canvas.addEventListener('pointerup', () => { if (press) { letGo(); onTap?.('tap'); } });
+canvas.addEventListener('pointercancel', letGo);
+canvas.addEventListener('contextmenu', (e) => { if (onTap) { e.preventDefault(); letGo(); if (e.pointerType !== 'touch' && onHeart(e.clientX, e.clientY)) onTap('hold'); } });
+
 canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); });
 canvas.addEventListener('pointermove', (e) => {
   view.mouse = [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2];
@@ -331,12 +553,33 @@ canvas.addEventListener('pointermove', (e) => {
 const lift = (e) => { pointers.delete(e.pointerId); if (e.pointerType !== 'mouse') view.pushGoal = 0; };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 canvas.addEventListener('pointerleave', () => { view.pushGoal = 0; });
-for (const a of document.querySelectorAll('nav a')) {
-  const on = () => { view.tint = [...rgb(a.style.getPropertyValue('--c').trim()), view.tint[3]]; view.tintGoal = 0.8; wake(); };
-  const off = () => { view.tintGoal = 0; wake(); };
-  a.addEventListener('pointerenter', on); a.addEventListener('focus', on);
-  a.addEventListener('pointerleave', off); a.addEventListener('blur', off);
-}
+
+/* ---------- what other files can do ---------- */
+
+const OUT = 0.95, IN = 1.5;
+function wear(next) { scene = next; view.tintGoal = 0; }
+export const sky = {
+  ok: !!gl,
+  home: () => !scene,
+  // Fall into another place. swap runs in the dark middle, when nothing is on screen.
+  dive(next, { back = false, swap = () => {} } = {}) {
+    if (still.matches || !gl) { wear(next); from = to = config(); mix = 1; swap(); wake(); return; }
+    if (trip && !trip.swapped) { trip.next = next; trip.swaps.push(swap); return; }
+    trip = { t: 0, back, next, swaps: [swap], swapped: false };
+  },
+  // Same place, different shape.
+  morph(next) { if (trip && !trip.swapped) { trip.next = next; return; } wear(next); if (mix >= 1) { from = to; mix = still.matches ? 1 : 0; } to = config(); wake(); },
+  galaxies(list) { galaxies = list.map((g) => ({ glow: 0.75, ...g, rgb: rgb(g.color) })); wake(); },
+  hover(key) { for (const g of galaxies) g.goal = g.key === key ? 1.5 : 0.75; wake(); },
+  pins(list) { pins = list.slice(0, 24); wake(); },
+  act(seconds = 1.2) { if (still.matches || !gl) return Promise.resolve(); return new Promise((done) => { acting = { t: 0, seconds, done }; }); },
+  pulse(v) { view.pulseGoal = v; },
+  open(v) { view.openGoal = v ? 1 : 0; wake(); },
+  dim(v) { view.dimGoal = v; wake(); },
+  face(lat, lon) { view.yaw = -lon * Math.PI / 180; view.pitch = Math.max(-0.9, Math.min(0.9, 0.3 - lat * Math.PI / 180)) - now().tilt; wake(); },
+  tap(fn) { onTap = fn; },
+  calm() { trip = null; acting = null; view.act = 0; },
+};
 
 /* ---------- drawing ---------- */
 
@@ -362,13 +605,18 @@ function start() {
 
   function setup() {
     const hdr = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
-    R = { hdr, dots: program(VERT, FRAG), echo: program(QUAD, ECHO), show: program(QUAD, SHOW), empty: gl.createVertexArray(), vao: gl.createVertexArray(), w: 0, h: 0 };
+    R = { hdr, dots: program(VERT, FRAG), far: program(FAR, FRAG), echo: program(QUAD, ECHO), show: program(QUAD, SHOW), empty: gl.createVertexArray(), vao: gl.createVertexArray(), w: 0, h: 0 };
     const seeds = new Float32Array(MAX * 4);
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     gl.bindVertexArray(R.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, seeds, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.useProgram(R.dots.p); gl.uniform2fv(R.dots.u.uLathe, lathe); gl.uniform4fv(R.dots.u.uHorse, HORSE);
+    R.land = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, R.land); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, land());
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     size();
   }
 
@@ -402,23 +650,47 @@ function start() {
 
   function draw(dt) {
     const ease = (rate) => 1 - Math.exp(-dt * rate);
-    time += dt * set.speed;
+    const s = now();
+    time += dt * s.speed;
+    // The fall: in through the middle, then out of a far point in the next place. Going back plays it in reverse.
+    let cam = 0, hush = 1, suck = 0, swirl = 0, gather = 0, zoom = 0.9965;
+    if (trip) {
+      trip.t += dt;
+      if (!trip.swapped && trip.t >= OUT) {
+        trip.swapped = true; trip.t = 0; wear(trip.next); from = to = config(); mix = 1;
+        const n = now(); view.pal = n.pal.map(rgb); view.tilt = n.tilt; view.melt = n.melt; view.pitch = 0; view.yaw = n.yaw; view.shift = 0; view.tint[3] = 0;
+        for (const fn of trip.swaps) fn();
+      }
+      if (!trip.swapped) {
+        const x = trip.t / OUT; gather = x * x; swirl = 2.4 * x * x;
+        if (trip.back) { cam = -40 * x ** 3; zoom = 1 + 0.03 * x; } else { suck = x * x * (3 - 2 * x); cam = 5.4 * x ** 3; hush = 1 - 0.82 * x ** 2; zoom = 1 - 0.05 * x; }
+      } else {
+        const x = Math.min(1, trip.t / IN), y = (1 - x) ** 3; gather = (1 - x) ** 2; swirl = -2.6 * y;
+        if (trip.back) { cam = 4.3 * y; zoom = 0.9965 + 0.03 * y; } else { cam = -46 * y; zoom = 0.9965 - 0.035 * y; }
+        if (x >= 1) trip = null;
+      }
+    }
+    if (acting) { acting.t += dt / acting.seconds; view.act = Math.min(1, acting.t); if (acting.t >= 1) { const d = acting.done; acting = null; d(); } }
+    else view.act = 0;
+    view.turn += dt * (0.85 + 6 * Math.sin(Math.PI * view.act)) * s.speed;
     mix = Math.min(1, mix + dt / 2.6);
     view.yaw += view.vy; view.vy *= Math.exp(-dt * 3);
-    if (SHAPES[set.shape].faces) {
-      const off = view.yaw - 0.45 * Math.sin(time * 0.17);
+    if (s.faces) {
+      const off = view.yaw - s.yaw - s.sway * Math.sin(time * 0.17);
       if (!pointers.size) view.yaw -= (off - Math.round(off / 6.2832) * 6.2832) * ease(0.7);
-    } else view.yaw += dt * 0.07 * set.speed;
-    if (PALETTES[set.palette].cycles) view.shift += dt * 0.012 * set.speed;
+    } else view.yaw += dt * (s.spin ?? 0.07) * s.speed;
+    if (s.cycles) view.shift += dt * 0.012 * s.speed;
     else view.shift -= (view.shift - Math.round(view.shift)) * ease(1.5);
-    view.tilt += (SHAPES[set.shape].tilt - view.tilt) * ease(1.6);
-    view.melt += (set.melt - view.melt) * ease(3);
+    view.tilt += (s.tilt - view.tilt) * ease(1.6);
+    view.melt += (s.melt - view.melt) * ease(3);
+    view.pulse += (view.pulseGoal - view.pulse) * ease(14); view.open += (view.openGoal - view.open) * ease(2.2); view.dim += (view.dimGoal - view.dim) * ease(2.5);
+    for (const g of galaxies) g.glow += ((g.goal ?? 0.75) - g.glow) * (dt ? ease(6) : 1);
     view.push += (view.pushGoal - view.push) * ease(4);
     view.tint[3] += (view.tintGoal - view.tint[3]) * ease(3);
-    const goal = PALETTES[set.palette].stops.map(rgb);
+    const goal = s.pal.map(rgb);
     view.pal = view.pal.map((c, i) => c.map((v, j) => v + (goal[i][j] - v) * ease(2.5)));
 
-    const { dots, echo, show } = R;
+    const { dots, far, echo, show } = R;
     gl.bindFramebuffer(gl.FRAMEBUFFER, R.scene.fb); gl.viewport(0, 0, R.w, R.h);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(dots.p); gl.bindVertexArray(R.vao);
@@ -428,24 +700,37 @@ function start() {
     // Same overall brightness whatever the screen size or particle count.
     const area = R.w * R.h / (R.dpr * R.dpr);
     f(u.uPoint, Math.min(1.7, Math.max(1.05, Math.sqrt(area) / 700)));
-    f(u.uGain, 0.42 * Math.min(2.2, (220000 / count) * Math.min(1.3, area / 1.1e6 + 0.2)));
+    f(u.uGain, hush * view.dim * 0.42 * Math.min(2.2, (220000 / count) * Math.min(1.3, area / 1.1e6 + 0.2)));
     gl.uniform4fv(u.uFrom, from); gl.uniform4fv(u.uTo, to);
     gl.uniform2f(u.uRot, view.yaw, view.tilt + view.pitch); gl.uniform2fv(u.uMouse, view.mouse);
     gl.uniform3fv(u.uPal, view.pal.flat()); gl.uniform4fv(u.uTint, view.tint);
+    f(u.uCam, cam); f(u.uSuck, suck); f(u.uSwirl, swirl); f(u.uPulse, view.pulse); f(u.uOpen, view.open); f(u.uTurn, view.turn); f(u.uAct, view.act); f(u.uPinN, pins.length);
+    if (pins.length) gl.uniform4fv(u.uPins, pins.flatMap((p) => [p.lat * Math.PI / 180, p.lon * Math.PI / 180, p.dream ? 1 : 0, 0]));
+    bind(2, R.land, u.uLand);
     gl.drawArrays(gl.POINTS, 0, count);
+
+    if (galaxies.length) {
+      const w = far.u, n = Math.min(count, galaxies.length * 5200);
+      gl.useProgram(far.p);
+      gl.uniform4fv(w.uAt, galaxies.flatMap((g) => [g.x, g.y, g.size, g.seed])); gl.uniform4fv(w.uHue, galaxies.flatMap((g) => [...g.rgb, g.glow]));
+      f(w.uN, galaxies.length); f(w.uTime, time); f(w.uAspect, R.w / R.h); f(w.uDpr, R.dpr); f(w.uGather, gather); f(w.uSwirl, swirl); f(w.uPush, view.push); f(w.uPoint, 1.15);
+      f(w.uGain, 0.62 * (0.4 + 0.6 * view.dim)); gl.uniform2fv(w.uMouse, view.mouse);
+      gl.drawArrays(gl.POINTS, 0, n);
+    }
 
     gl.disable(gl.BLEND); gl.bindVertexArray(R.empty);
     gl.bindFramebuffer(gl.FRAMEBUFFER, R.b.fb); gl.viewport(0, 0, R.b.w, R.b.h);
     gl.useProgram(echo.p);
     bind(0, R.scene.tex, echo.u.uScene); bind(1, R.a.tex, echo.u.uPrev);
     gl.uniform2f(echo.u.uPx, 1 / R.b.w, 1 / R.b.h);
-    f(echo.u.uKeep, dt ? Math.pow(0.8 + 0.17 * set.trails, dt * 60) : 0);
+    f(echo.u.uZoom, dt ? zoom : 1);
+    f(echo.u.uKeep, dt ? Math.pow(0.8 + 0.17 * s.trails, dt * 60) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     [R.a, R.b] = [R.b, R.a];
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, R.w, R.h);
     gl.useProgram(show.p);
-    bind(0, R.scene.tex, show.u.uScene); bind(1, R.a.tex, show.u.uEcho); f(show.u.uTrail, set.trails);
+    bind(0, R.scene.tex, show.u.uScene); bind(1, R.a.tex, show.u.uEcho); f(show.u.uTrail, s.trails);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -460,7 +745,8 @@ function start() {
   // Reduced motion: hold still, but answer when someone changes something.
   function settle() {
     frame = 0; mix = 1;
-    view.tilt = SHAPES[set.shape].tilt; if (SHAPES[set.shape].faces && !pointers.size) view.yaw = 0.2; if (!PALETTES[set.palette].cycles) view.shift = 0; view.melt = set.melt; view.vy = 0; view.push = 0; view.tint[3] = view.tintGoal; view.pal = PALETTES[set.palette].stops.map(rgb);
+    const s = now(); to = config(); view.open = view.openGoal; view.dim = view.dimGoal; view.pulse = 0;
+    view.tilt = s.tilt; if (s.faces && !pointers.size) view.yaw = s.yaw + 0.2; if (!s.cycles) view.shift = 0; view.melt = s.melt; view.vy = 0; view.push = 0; view.tint[3] = view.tintGoal; view.pal = s.pal.map(rgb);
     draw(0);
   }
   wake = () => { if (still.matches && !frame) frame = requestAnimationFrame(settle); };
@@ -474,5 +760,5 @@ function start() {
   addEventListener('resize', () => { size(); wake(); });
   still.addEventListener('change', play);
   setup(); play();
-  window.sky = { stats: () => ({ count, hdr: R.hdr, slow: +slow.toFixed(1), w: R.w, h: R.h, mix, error: gl.getError() }) };
+  sky.stats = () => ({ count, hdr: R.hdr, slow: +slow.toFixed(1), w: R.w, h: R.h, mix, error: gl.getError() });
 }
