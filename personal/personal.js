@@ -102,10 +102,9 @@ function setup() {
   const tok = h('input', { type: 'password', id: 'tok', required: true, autocomplete: 'off', spellcheck: false }), a = h('input', { type: 'password', id: 'p1', required: true, minlength: '10', autocomplete: 'new-password' }), b = h('input', { type: 'password', id: 'p2', required: true, autocomplete: 'new-password' });
   const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
   sky.dim(0.2);
-  fill('page setup', h('h2', {}, 'Set up your private place'), h('p', {}, 'Your writing will live in a private GitHub repo that belongs to you. You do this once.'),
+  fill('page setup', h('h2', {}, 'Set up this device'), h('p', {}, 'Your writing lives in your private GitHub repo. You do this once on each device.'),
     h('ol', {},
-      h('li', {}, h('h3', {}, out(`https://github.com/new?name=${store.REPO.name}&visibility=private`, 'Make the repo')), h('p', {}, 'Name it ', h('b', {}, store.REPO.name), ' and choose Private. Leave everything else alone.')),
-      h('li', {}, h('h3', {}, out('https://github.com/settings/personal-access-tokens/new', 'Make a key that opens only that repo')), h('ul', {},
+      h('li', {}, h('h3', {}, out('https://github.com/settings/personal-access-tokens/new', 'Make a key that opens only your private repo')), h('ul', {},
         h('li', {}, 'Name: anything. Expiration: the longest it offers.'), h('li', {}, 'Repository access: Only select repositories, then ', h('b', {}, store.REPO.name), '.'),
         h('li', {}, 'Permissions, Repositories: add ', h('b', {}, 'Contents'), ' and set it to Read and write.'), h('li', {}, 'Permissions, Account: add ', h('b', {}, 'Gists'), ' and set it to Read and write. This is only for sharing single pieces.'))),
       h('li', {}, h('h3', {}, 'Lock it'), h('form', { onsubmit: async (e) => {
